@@ -135,11 +135,24 @@ pre{margin:0;background:var(--sf);padding:10px;border-radius:10px;overflow:auto;
 
 <div id="v-api" hidden style="display:grid;gap:14px"><div class="g2">
   <div class="card"><h2>Camada de dados (REST)</h2>
-    <div class="sm mu">A interface só fala com estes endpoints. No modo simulado um mock responde no navegador; no modo real, as mesmas chamadas vão ao WebServer do ESP32 (AP 192.168.4.1).</div>
-    <div class="row" style="justify-content:flex-start"><select id="a-mode"><option value="sim">Simulado (navegador)</option><option value="real">ESP32 real</option></select><input id="a-base" class="m" value="http://192.168.4.1" size="22"></div>
-    <div class="sm mu">Em modo real, o ESP32 responde com CORS liberado (<span class="m">Access-Control-Allow-Origin: *</span>) ou serve esta página diretamente via LittleFS.</div>
+    <div class="sm mu">No modo simulado um mock responde no navegador; no modo real, as chamadas vão ao ESP32 (<span class="m">192.168.4.1</span>) ou ao servidor remoto (<span class="m">api/server.js</span>).</div>
+    <div class="row" style="justify-content:flex-start"><select id="a-mode"><option value="sim">Simulado (navegador)</option><option value="real">ESP32 / Servidor remoto</option></select><input id="a-base" class="m" value="http://192.168.4.1" size="26"></div>
     <div id="a-eps" style="display:grid;gap:6px"></div>
-    <button class="btn" id="a-reset">Reiniciar dados da demo</button></div>
+    <button class="btn" id="a-reset">Reiniciar dados da demo</button>
+    <hr style="border:0;border-top:1px solid var(--bd);width:100%">
+    <h2>Configurar Wi-Fi e Nuvem do ESP32</h2>
+    <div class="sm mu">Conectado ao Wi-Fi <span class="m">SmartPack-ESP32</span>, envie uma rede 2,4 GHz e a URL da API remota para o ESP32 salvar na flash e enviar logs em tempo real.</div>
+    <div class="g" style="grid-template-columns:1fr 1fr">
+      <input id="w-ssid" placeholder="Nome do Wi-Fi (2.4 GHz)">
+      <input id="w-pass" type="password" placeholder="Senha do Wi-Fi">
+    </div>
+    <input id="w-api" class="m" placeholder="URL da API remota (ex.: http://192.168.1.10:3000)">
+    <div class="row" style="justify-content:flex-start">
+      <button class="btn p" id="w-save">Salvar e conectar ESP32</button>
+      <button class="btn" id="w-check">Verificar status Wi-Fi</button>
+    </div>
+    <div class="sm m mu" id="w-status">Status STA: não verificado</div>
+  </div>
   <div class="card"><h2>Resposta</h2><pre id="a-out">Clique em Testar.</pre><h3>Console de requisições</h3><pre id="a-log"></pre></div>
 </div></div>
 </main>
@@ -281,8 +294,25 @@ $('x-tmp').onclick=()=>needActive()&&hold('tT',rnd(32,35),9000,24.6);
 $('x-umi').onclick=()=>needActive()&&hold('uT',rnd(80,88),9000,54);
 $('x-wifi').onclick=toggleWifi;
 $('r-sel').onchange=e=>{state.rep=e.target.value;draw()};
-$('a-mode').onchange=e=>{state.mode=e.target.value;$('s-mode').textContent=state.mode==='sim'?'Simulado':'ESP32 real'};
+$('a-mode').onchange=e=>{state.mode=e.target.value;$('s-mode').textContent=state.mode==='sim'?'Simulado':'ESP32 / Remoto'};
 $('a-base').onchange=e=>state.base=e.target.value.replace(/\/+$/,'');
+$('w-save').onclick=async()=>{
+ const ssid=$('w-ssid').value.trim(),password=$('w-pass').value,apiUrl=$('w-api').value.trim().replace(/\/+$/,'');
+ try{
+  const r=await fetch('http://192.168.4.1/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password,api_url:apiUrl})});
+  const d=await r.json();
+  $('w-status').textContent=d.ok?'Salvo! Conectando em '+d.ssid+'...':'Erro ao salvar';
+ }catch(e){$('w-status').textContent='Conecte no Wi-Fi SmartPack-ESP32 (192.168.4.1) para configurar.'}
+};
+$('w-check').onclick=async()=>{
+ try{
+  const r=await fetch('http://192.168.4.1/api/wifi');
+  const d=await r.json();
+  if(d.ssid)$('w-ssid').value=d.ssid;
+  if(d.api_url)$('w-api').value=d.api_url;
+  $('w-status').textContent=d.sta_conectado?'Conectado em '+d.ssid+' (IP: '+d.sta_ip+')':'Desconectado'+(d.ssid?' (rede salva: '+d.ssid+')':'');
+ }catch(e){$('w-status').textContent='ESP32 local inacessível em 192.168.4.1'}
+};
 $('a-reset').onclick=()=>{try{localStorage.removeItem('sp')}catch(e){}orders={};for(const k in history)history[k]=[];newOrder('PED-0001');addEvent('sis','Monitoramento iniciado','/pedidos/PED-0001.csv criado','INFO')};
 $('theme').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;d.dataset.theme=dark?'light':'dark';$('theme').textContent=dark?'☾':'☀'};
 addEventListener('hashchange',()=>go(location.hash.slice(1)));
@@ -290,7 +320,13 @@ try{const s=JSON.parse(localStorage.getItem('sp')||'null');if(s&&Object.keys(s).
 if(!Object.keys(orders).length){newOrder('PED-0001');addEvent('sis','Monitoramento iniciado','/pedidos/PED-0001.csv criado','INFO')}
 const queryId=new URLSearchParams(location.search).get('id');
 if(queryId){const cleaned=clean(queryId);if(!orders[cleaned])newOrder(cleaned);state.rep=cleaned;location.hash='relatorio'}
-if(location.hostname==='192.168.4.1'){state.mode='real';$('a-mode').value='real';$('s-mode').textContent='ESP32 real'}
+if(location.protocol.startsWith('http')){
+ state.mode='real';
+ state.base=location.origin;
+ $('a-mode').value='real';
+ $('a-base').value=location.origin;
+ $('s-mode').textContent=location.hostname==='192.168.4.1'?'ESP32 real':'Servidor remoto';
+}
 $('in-ped').value=state.ped;
 go(location.hash.slice(1)||'operador');setInterval(tick,500);tick();
 </script>

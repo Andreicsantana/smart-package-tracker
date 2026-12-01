@@ -1,5 +1,8 @@
 #include <WiFi.h>
 #include <WebServer.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <Preferences.h>
 #include <Wire.h>
 #include <SPI.h>
 #include <LittleFS.h>
@@ -36,6 +39,7 @@ struct EventRecord {
   String type;
   String value;
   String level;
+  bool synced;
 };
 
 const int maxEventsInMemory = 80;
@@ -44,6 +48,13 @@ int eventCount = 0;
 
 WebServer server(80);
 SdFs sd;
+Preferences prefs;
+
+String staSsid = "";
+String staPass = "";
+String remoteApiUrl = "";
+unsigned long lastTelemetryMs = 0;
+const unsigned long telemetryIntervalMs = 2000;
 
 bool mpuOk = false;
 uint8_t mpuAddr = 0x69;
@@ -297,6 +308,7 @@ void recordEvent(const String& type, const String& value, const String& level) {
   ev.type = type;
   ev.value = value;
   ev.level = level;
+  ev.synced = false;
 
   if (eventCount < maxEventsInMemory) {
     events[eventCount++] = ev;
@@ -380,14 +392,14 @@ void handleOptions() {
   server.send(204);
 }
 
-void handleStatus() {
+String buildStatusJson() {
   String tempStr = isnan(currentTempC) ? "null" : String(currentTempC, 1);
   String humStr = isnan(currentHumPct) ? "null" : String(currentHumPct, 1);
 
   String json = "{";
   json += "\"pedido_id\":\"" + currentOrderId + "\",";
   json += "\"entrega_ativa\":" + String(deliveryActive ? "true" : "false") + ",";
-  json += "\"wifi_conectado\":true,";
+  json += "\"wifi_conectado\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
   json += "\"sd_ok\":" + String(sdOk ? "true" : "false") + ",";
   json += "\"mpu_ok\":" + String(mpuOk ? "true" : "false") + ",";
   json += "\"rtc_ok\":" + String(rtcOk ? "true" : "false") + ",";
@@ -403,7 +415,86 @@ void handleStatus() {
   json += "\"led\":" + String(ledActive ? "true" : "false") + ",";
   json += "\"buzzer\":" + String(buzzerActive ? "true" : "false");
   json += "}}";
+  return json;
+}
+
+bool postJsonRemote(const String& path, const String& payload) {
+  if (WiFi.status() != WL_CONNECTED || remoteApiUrl.length() == 0) return false;
+  String fullUrl = remoteApiUrl + path;
+  HTTPClient http;
+  http.setTimeout(1500);
+  if (fullUrl.startsWith("https://")) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    if (!http.begin(client, fullUrl)) return false;
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST(payload);
+    http.end();
+    return code >= 200 && code < 300;
+  }
+  if (!http.begin(fullUrl)) return false;
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(payload);
+  http.end();
+  return code >= 200 && code < 300;
+}
+
+void syncEventsToRemote() {
+  if (WiFi.status() != WL_CONNECTED || remoteApiUrl.length() == 0) return;
+  for (int i = 0; i < eventCount; i++) {
+    if (events[i].synced) continue;
+    String payload = "{\"pedido_id\":\"" + currentOrderId + "\",\"eventos\":[{\"id\":" + String(events[i].id) +
+                     ",\"timestamp\":\"" + events[i].timestamp + "\",\"tipo\":\"" + events[i].type +
+                     "\",\"valor\":\"" + events[i].value + "\",\"nivel\":\"" + events[i].level + "\"}]}";
+    if (postJsonRemote("/api/eventos", payload)) {
+      events[i].synced = true;
+    } else {
+      break;
+    }
+  }
+}
+
+void sendTelemetryToRemote() {
+  postJsonRemote("/api/telemetry", buildStatusJson());
+}
+
+void handleStatus() {
+  sendJson(200, buildStatusJson());
+}
+
+void handleWifiGet() {
+  String json = "{";
+  json += "\"ssid\":\"" + staSsid + "\",";
+  json += "\"api_url\":\"" + remoteApiUrl + "\",";
+  json += "\"sta_conectado\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+  json += "\"sta_ip\":\"" + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("")) + "\"";
+  json += "}";
   sendJson(200, json);
+}
+
+void handleWifiPost() {
+  String body = server.arg("plain");
+  String newSsid = extractJsonField(body, "ssid");
+  String newPass = extractJsonField(body, "password");
+  String newApi = extractJsonField(body, "api_url");
+
+  if (newSsid.length() > 0) {
+    staSsid = newSsid;
+    staPass = newPass;
+    prefs.putString("ssid", staSsid);
+    prefs.putString("pass", staPass);
+  }
+  if (newApi.length() > 0) {
+    newApi.trim();
+    while (newApi.endsWith("/")) newApi.remove(newApi.length() - 1);
+    remoteApiUrl = newApi;
+    prefs.putString("apiUrl", remoteApiUrl);
+  }
+  if (staSsid.length() > 0) {
+    WiFi.disconnect(false);
+    WiFi.begin(staSsid.c_str(), staPass.c_str());
+  }
+  sendJson(200, "{\"ok\":true,\"ssid\":\"" + staSsid + "\",\"api_url\":\"" + remoteApiUrl + "\"}");
 }
 
 void handleStart() {
@@ -441,6 +532,8 @@ void handleReportJson() {
   sendJson(200, json);
 }
 
+const char setupPageHtml[] PROGMEM = R"rawliteral(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartPack ESP32 Setup</title><style>body{font-family:system-ui,sans-serif;background:#0a0f1e;color:#e7eaf3;margin:0;padding:16px}main{max-width:460px;margin:auto;display:grid;gap:12px}.card{background:#121a2e;border:1px solid #25304a;border-radius:14px;padding:16px;display:grid;gap:10px}input,button{padding:10px;border-radius:8px;border:1px solid #25304a;background:#0d1426;color:#e7eaf3;font:inherit}button{background:#4f46e5;border-color:#4f46e5;font-weight:700;cursor:pointer}.m{font-family:monospace;font-size:13px;color:#98a2b8}</style></head><body><main><div class="card"><h2 style="margin:0">SmartPack ESP32 — Config</h2><div class="m" id="st">Carregando...</div><input id="ssid" placeholder="Wi-Fi 2.4 GHz (SSID)"><input id="pass" type="password" placeholder="Senha do Wi-Fi"><input id="api" placeholder="URL da API (ex: https://sua-api.up.railway.app)"><button onclick="save()">Salvar e Conectar</button><div class="m" id="msg"></div></div><div class="card"><h3 style="margin:0">Entrega atual</h3><input id="ped" value="PED-0001"><div style="display:flex;gap:8px"><button onclick="cmd('iniciar')" style="flex:1;background:#059669;border-color:#059669">Iniciar</button><button onclick="cmd('finalizar')" style="flex:1;background:#dc2626;border-color:#dc2626">Finalizar</button></div><div class="m" id="sens"></div></div></main><script>async function load(){try{const w=await (await fetch('/api/wifi')).json();if(w.ssid)ssid.value=w.ssid;if(w.api_url)api.value=w.api_url;st.textContent=w.sta_conectado?'Conectado: '+w.ssid+' ('+w.sta_ip+')':'Desconectado'+(w.ssid?' ('+w.ssid+')':'');const s=await (await fetch('/api/status')).json();sens.textContent='Pedido: '+s.pedido_id+' | Ativa: '+s.entrega_ativa+' | Temp: '+s.sensores.temperatura_c+' C | Umid: '+s.sensores.umidade_pct+' % | Incl: '+s.sensores.inclinacao_graus+' deg | Accel: '+s.sensores.aceleracao_g+' g';}catch(e){st.textContent='Erro ao ler ESP32';}}async function save(){msg.textContent='Salvando...';const r=await (await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid.value,password:pass.value,api_url:api.value})})).json();msg.textContent=r.ok?'Salvo! Conectando...':'Erro';setTimeout(load,2500);}async function cmd(a){await fetch('/api/entrega/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pedido_id:ped.value})});load();}load();setInterval(load,2000);</script></body></html>)rawliteral";
+
 void handleRoot() {
   if (fsOk && LittleFS.exists("/index.html")) {
     File f = LittleFS.open("/index.html", "r");
@@ -448,7 +541,7 @@ void handleRoot() {
     f.close();
     return;
   }
-  sendJson(200, "{\"status\":\"SmartPack ESP32 API online\",\"dht_ok\":" + String(dhtOk ? "true" : "false") + "}");
+  server.send_P(200, "text/html", setupPageHtml);
 }
 
 void setup() {
@@ -481,13 +574,24 @@ void setup() {
   Serial.println("[BOOT] Inicializando LittleFS...");
   fsOk = LittleFS.begin(true);
 
-  Serial.println("[BOOT] Iniciando Wi-Fi AP...");
-  WiFi.mode(WIFI_AP);
+  Serial.println("[BOOT] Iniciando Wi-Fi AP+STA...");
+  prefs.begin("smartpack", false);
+  staSsid = prefs.getString("ssid", "");
+  staPass = prefs.getString("pass", "");
+  remoteApiUrl = prefs.getString("apiUrl", "");
+
+  WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(apSsid, apPass);
+  if (staSsid.length() > 0) {
+    WiFi.begin(staSsid.c_str(), staPass.c_str());
+  }
 
   server.on("/", HTTP_GET, handleRoot);
   server.on("/relatorio", HTTP_GET, handleRoot);
   server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/wifi", HTTP_GET, handleWifiGet);
+  server.on("/api/wifi", HTTP_POST, handleWifiPost);
+  server.on("/api/wifi", HTTP_OPTIONS, handleOptions);
   server.on("/api/entrega/iniciar", HTTP_POST, handleStart);
   server.on("/api/entrega/iniciar", HTTP_OPTIONS, handleOptions);
   server.on("/api/entrega/finalizar", HTTP_POST, handleFinish);
@@ -520,6 +624,12 @@ void loop() {
 
   if (now - lastSampleMs < sampleIntervalMs) return;
   lastSampleMs = now;
+
+  if (now - lastTelemetryMs >= telemetryIntervalMs) {
+    lastTelemetryMs = now;
+    sendTelemetryToRemote();
+    syncEventsToRemote();
+  }
 
   readMpu6050();
 
