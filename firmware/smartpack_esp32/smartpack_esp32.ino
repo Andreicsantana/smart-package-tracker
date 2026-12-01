@@ -18,6 +18,7 @@ const int sdMisoPin = 19;
 const int sdSckPin = 18;
 const int ledPin = 26;
 const int buzzerPin = 27;
+const int dhtPin = 4;
 
 const float impactThresholdG = 1.2f;
 const unsigned long impactDebounceMs = 500;
@@ -27,6 +28,7 @@ const float tempThresholdC = 30.0f;
 const float humThresholdPct = 75.0f;
 const unsigned long alarmDurationMs = 2500;
 const unsigned long sampleIntervalMs = 200;
+const unsigned long dhtIntervalMs = 2000;
 
 struct EventRecord {
   int id;
@@ -46,7 +48,7 @@ SdFs sd;
 bool mpuOk = false;
 uint8_t mpuAddr = 0x69;
 bool rtcOk = false;
-bool bmeOk = false;
+bool dhtOk = false;
 bool sdOk = false;
 bool fsOk = false;
 
@@ -68,7 +70,9 @@ bool buzzerActive = false;
 unsigned long alarmUntilMs = 0;
 
 unsigned long lastSampleMs = 0;
+unsigned long lastDhtMs = 0;
 unsigned long lastImpactMs = 0;
+portMUX_TYPE dhtMux = portMUX_INITIALIZER_UNLOCKED;
 unsigned long tiltStartMs = 0;
 bool tiltTriggered = false;
 bool tempTriggered = false;
@@ -148,8 +152,63 @@ void initSensors() {
   if (probeI2c(0x68) && (!mpuOk || mpuAddr != 0x68)) {
     rtcOk = true;
   }
+}
 
-  bmeOk = false;
+bool waitDhtLevel(int level, unsigned long timeoutUs) {
+  unsigned long start = micros();
+  while (digitalRead(dhtPin) != level) {
+    if ((micros() - start) > timeoutUs) return false;
+  }
+  return true;
+}
+
+bool readDht11(bool logError = false) {
+  uint8_t data[5] = {0, 0, 0, 0, 0};
+
+  pinMode(dhtPin, OUTPUT);
+  digitalWrite(dhtPin, LOW);
+  delay(20);
+
+  portENTER_CRITICAL(&dhtMux);
+  pinMode(dhtPin, INPUT_PULLUP);
+  delayMicroseconds(30);
+
+  if (!waitDhtLevel(LOW, 120) || !waitDhtLevel(HIGH, 120) || !waitDhtLevel(LOW, 120)) {
+    portEXIT_CRITICAL(&dhtMux);
+    if (logError) Serial.println("[DHT] Sem resposta no handshake (pino D4)");
+    return false;
+  }
+
+  for (int i = 0; i < 40; i++) {
+    if (!waitDhtLevel(HIGH, 100)) {
+      portEXIT_CRITICAL(&dhtMux);
+      if (logError) Serial.printf("[DHT] Timeout HIGH no bit %d\n", i);
+      return false;
+    }
+    unsigned long highStart = micros();
+    if (!waitDhtLevel(LOW, 120)) {
+      portEXIT_CRITICAL(&dhtMux);
+      if (logError) Serial.printf("[DHT] Timeout LOW no bit %d\n", i);
+      return false;
+    }
+    unsigned long pulseLen = micros() - highStart;
+    data[i / 8] <<= 1;
+    if (pulseLen > 45) {
+      data[i / 8] |= 1;
+    }
+  }
+  portEXIT_CRITICAL(&dhtMux);
+
+  uint8_t checksum = (data[0] + data[1] + data[2] + data[3]) & 0xFF;
+  if (data[4] != checksum) {
+    if (logError) Serial.printf("[DHT] Checksum invalido: %02X != %02X\n", data[4], checksum);
+    return false;
+  }
+
+  currentHumPct = data[0] + (data[1] * 0.1f);
+  currentTempC = data[2] + (data[3] * 0.1f);
+  dhtOk = true;
+  return true;
 }
 
 String getTimestamp() {
@@ -332,7 +391,7 @@ void handleStatus() {
   json += "\"sd_ok\":" + String(sdOk ? "true" : "false") + ",";
   json += "\"mpu_ok\":" + String(mpuOk ? "true" : "false") + ",";
   json += "\"rtc_ok\":" + String(rtcOk ? "true" : "false") + ",";
-  json += "\"bme280_ok\":" + String(bmeOk ? "true" : "false") + ",";
+  json += "\"dht_ok\":" + String(dhtOk ? "true" : "false") + ",";
   json += "\"rtc_timestamp\":\"" + getTimestamp() + "\",";
   json += "\"sensores\":{";
   json += "\"temperatura_c\":" + tempStr + ",";
@@ -375,7 +434,7 @@ void handleReportJson() {
   json += "\"pedido_id\":\"" + currentOrderId + "\",";
   json += "\"total_eventos\":" + String(eventCount) + ",";
   json += "\"total_alertas\":" + String(alertCount) + ",";
-  json += "\"temp_max_c\":" + (bmeOk ? String(maxTempC, 1) : String("null")) + ",";
+  json += "\"temp_max_c\":" + (dhtOk ? String(maxTempC, 1) : String("null")) + ",";
   json += "\"pico_impacto_g\":" + String(maxAccelG, 2) + ",";
   json += "\"eventos\":" + buildEventsJson();
   json += "}";
@@ -389,7 +448,7 @@ void handleRoot() {
     f.close();
     return;
   }
-  sendJson(200, "{\"status\":\"SmartPack ESP32 API online\",\"bme280_ok\":false}");
+  sendJson(200, "{\"status\":\"SmartPack ESP32 API online\",\"dht_ok\":" + String(dhtOk ? "true" : "false") + "}");
 }
 
 void setup() {
@@ -399,11 +458,18 @@ void setup() {
 
   pinMode(ledPin, OUTPUT);
   pinMode(buzzerPin, OUTPUT);
+  digitalWrite(ledPin, HIGH);
+  digitalWrite(buzzerPin, HIGH);
+  delay(300);
   digitalWrite(ledPin, LOW);
   digitalWrite(buzzerPin, LOW);
 
   Serial.println("[BOOT] Inicializando I2C/sensores...");
   initSensors();
+
+  Serial.println("[BOOT] Inicializando DHT11...");
+  delay(1000);
+  dhtOk = readDht11(true);
 
   Serial.println("[BOOT] Inicializando microSD...");
   SPI.begin(sdSckPin, sdMisoPin, sdMosiPin, sdCsPin);
@@ -432,10 +498,10 @@ void setup() {
 
   Serial.println("SmartPack ESP32 iniciado");
   Serial.printf("AP IP: %s\n", WiFi.softAPIP().toString().c_str());
-  Serial.printf("MPU6050: %s | RTC DS3231: %s | BME280: %s | microSD: %s\n",
+  Serial.printf("MPU6050: %s | RTC DS3231: %s | DHT11: %s | microSD: %s\n",
                 mpuOk ? "OK" : "AUSENTE",
                 rtcOk ? "OK" : "AUSENTE",
-                bmeOk ? "OK" : "AUSENTE",
+                dhtOk ? "OK" : "AUSENTE",
                 sdOk ? "OK" : "AUSENTE");
 
   startDelivery("PED-0001");
@@ -456,6 +522,11 @@ void loop() {
   lastSampleMs = now;
 
   readMpu6050();
+
+  if (now - lastDhtMs >= dhtIntervalMs) {
+    lastDhtMs = now;
+    readDht11();
+  }
 
   if (!deliveryActive) return;
 
@@ -479,7 +550,7 @@ void loop() {
     tiltTriggered = false;
   }
 
-  if (bmeOk && !isnan(currentTempC)) {
+  if (dhtOk && !isnan(currentTempC)) {
     if (currentTempC > maxTempC) maxTempC = currentTempC;
     bool overTemp = currentTempC > tempThresholdC;
     if (overTemp && !tempTriggered) {
@@ -488,7 +559,7 @@ void loop() {
     tempTriggered = overTemp;
   }
 
-  if (bmeOk && !isnan(currentHumPct)) {
+  if (dhtOk && !isnan(currentHumPct)) {
     if (currentHumPct > maxHumPct) maxHumPct = currentHumPct;
     bool overHum = currentHumPct > humThresholdPct;
     if (overHum && !humTriggered) {

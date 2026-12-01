@@ -63,7 +63,7 @@ pre{margin:0;background:var(--sf);padding:10px;border-radius:10px;overflow:auto;
     <span class="chip"><span class="dot" id="s-dot"></span>Entrega: <b id="s-ent">—</b></span>
     <span class="chip">📶 Wi-Fi: <b id="s-wifi">—</b></span>
     <span class="chip">💾 microSD: <b id="s-sd" class="ok">Gravando OK</b></span>
-    <span class="chip">🌡 BME280: <b id="s-bme" class="mu">—</b></span>
+    <span class="chip">🌡 DHT11: <b id="s-bme" class="mu">—</b></span>
     <span class="chip">🕒 RTC DS3231: <b class="m" id="s-rtc">--:--:--</b></span>
     <span class="chip">⏳ Fila de sincronização: <b id="s-pend">0</b></span>
     <span class="chip">Modo: <b id="s-mode">Simulado</b></span>
@@ -75,7 +75,7 @@ pre{margin:0;background:var(--sf);padding:10px;border-radius:10px;overflow:auto;
     <div class="card">
       <div class="row"><div><h3>Controle de operação</h3><h2>Gerenciamento da entrega</h2></div>
       <label class="sm mu">ID do pedido <input id="in-ped" class="m" value="PED-0001" size="12" maxlength="20"></label></div>
-      <p class="sm mu" style="margin:0">Ao iniciar, o ESP32 cria <code id="s-file">/pedidos/PED-0001.csv</code> no microSD e monitora o barramento I²C (MPU6050, BME280, DS3231). Toda gravação vai primeiro ao cartão; o Wi-Fi é só espelho.</p>
+      <p class="sm mu" style="margin:0">Ao iniciar, o ESP32 cria <code id="s-file">/pedidos/PED-0001.csv</code> no microSD e monitora o barramento I²C (MPU6050, DS3231) e o DHT11 (GPIO 4). Toda gravação vai primeiro ao cartão; o Wi-Fi é só espelho.</p>
       <div class="row" style="justify-content:flex-start"><button class="btn g1" id="b-ini">▶ Iniciar entrega</button><button class="btn r" id="b-fim">■ Finalizar entrega</button><button class="btn p" id="b-rel">Ver relatório</button></div>
     </div>
     <div class="card">
@@ -128,7 +128,7 @@ pre{margin:0;background:var(--sf);padding:10px;border-radius:10px;overflow:auto;
 </div></div>
 
 <div id="v-hardware" hidden style="display:grid;gap:14px"><div class="card"><h2>Pinout e BOM fechada</h2>
-  <div class="row" style="justify-content:flex-start"><span class="chip">I²C 0x68 · DS3231</span><span class="chip">I²C 0x69 · MPU6050 (AD0 → 3V3)</span><span class="chip">I²C 0x76/0x77 · BME280 (opcional no teste)</span></div>
+  <div class="row" style="justify-content:flex-start"><span class="chip">I²C 0x68 · DS3231</span><span class="chip">I²C 0x69 · MPU6050 (AD0 → 3V3)</span><span class="chip">GPIO 4 · DHT11</span></div>
   <div class="tw"><table><thead><tr><th>Componente</th><th>Interface</th><th>Pinos</th><th>Endereço</th><th>Observação</th></tr></thead><tbody id="hw"></tbody></table></div></div>
   <div class="card"><h2>Regras de processamento (seção 3.2)</h2>
   <div class="tw"><table><thead><tr><th>Regra</th><th>Condição</th><th>Nível</th></tr></thead><tbody id="rl"></tbody></table></div></div></div>
@@ -155,12 +155,12 @@ let orders={},led=false,buz=false,prevBuz=false,motivo='',tAl,tToast,reqCounter=
 const sim={t:24.6,u:54,i:3.2,a:1,tT:24.6,uT:54,iT:3,imp:0,ts:0,lastImp:0,fI:false,fT:false,fU:false};
 const history={t:[],u:[],i:[],a:[]};
 const SENS=[
- {k:'t',n:'Temperatura',un:'°C',chip:'BME280 · 0x76',lim:'Alerta > 30 °C',lo:15,hi:40,thr:30,d:1,ok:'Normal',bad:'Acima do limite'},
- {k:'u',n:'Umidade relativa',un:'%',chip:'BME280 · I²C',lim:'Alerta > 75 %',lo:30,hi:100,thr:75,d:1,ok:'Normal',bad:'Acima do limite'},
+ {k:'t',n:'Temperatura',un:'°C',chip:'DHT11 · GPIO 4',lim:'Alerta > 30 °C',lo:15,hi:40,thr:30,d:1,ok:'Normal',bad:'Acima do limite'},
+ {k:'u',n:'Umidade relativa',un:'%',chip:'DHT11 · GPIO 4',lim:'Alerta > 75 %',lo:30,hi:100,thr:75,d:1,ok:'Normal',bad:'Acima do limite'},
  {k:'i',n:'Inclinação da caixa',un:'°',chip:'MPU6050 · 0x69',lim:'Alerta > 40° por 2 s',lo:0,hi:90,thr:40,d:1,ok:'Estável',bad:'Inclinada'},
  {k:'a',n:'Aceleração resultante',un:'g',chip:'MPU6050 · I²C',lim:'Impacto: |a − 1| > 1,2 g',lo:0,hi:4,thr:2.2,d:2,ok:'Sem choque',bad:'Impacto'}];
 const TABS=[['operador','🖥 Operador'],['relatorio','📄 Relatório do cliente'],['qrcode','▦ Etiqueta QR'],['hardware','🔌 Hardware'],['api','⇄ API']];
-const HW=[['ESP32 DevKit V1','—','3V3 · lógica 3,3 V','—','30 pinos, USB-C, ESP-WROOM-32'],['MPU6050 (GY-521)','I²C','SDA 21 · SCL 22','0x69','AD0 ligado ao 3V3 para evitar colisão com o DS3231 (0x68)'],['BME280','I²C','SDA 21 · SCL 22','0x76 / 0x77','Opcional nos testes iniciais; firmware detecta ausência sem erro'],['RTC DS3231','I²C','SDA 21 · SCL 22','0x68','Bateria de backup; timestamps sem internet/NTP'],['Leitor microSD','SPI','CS 5 · MOSI 23 · MISO 19 · SCK 18','—','microSDHC 16/32 GB Classe 10, FAT32 · /pedidos/PED-0001.csv'],['LED de alerta','GPIO','GPIO 26','—','Resistor limitador de 220 Ω'],['Buzzer','GPIO','GPIO 27','—','Ligado direto ao GPIO 27 e GND'],['Alimentação','USB 5 V','Power bank','—','Protoboard 400 pontos em gabinete ABS (Patola) dentro da caixa']];
+const HW=[['ESP32 DevKit V1','—','3V3 · lógica 3,3 V','—','30 pinos, USB-C, ESP-WROOM-32'],['MPU6050 (GY-521)','I²C','SDA 21 · SCL 22','0x69','AD0 ligado ao 3V3 para evitar colisão com o DS3231 (0x68)'],['DHT11','Digital (1 fio)','DATA D4 (GPIO 4)','—','Leitura a cada 2 s; próximo aos furos de respiro da caixa'],['RTC DS3231','I²C','SDA 21 · SCL 22','0x68','Bateria de backup; timestamps sem internet/NTP'],['Leitor microSD','SPI','CS 5 · MOSI 23 · MISO 19 · SCK 18','—','microSDHC 32 GB FAT32 · /pedidos/PED-0001.csv'],['LED de alerta','GPIO','GPIO 26','—','Resistor limitador de 220 Ω'],['Buzzer','GPIO','GPIO 27','—','Ligado direto ao GPIO 27 e GND'],['Alimentação','USB 5 V','Power bank','—','Protoboard 400 pontos em gabinete ABS (Patola) dentro da caixa']];
 const RL=[['Impacto','|a − 1,0 g| > 1,2 g, com debounce de 500 ms','CRÍTICO'],['Inclinação','Pitch/roll acima de 40° por mais de 2 s contínuos','ALERTA'],['Temperatura','Transição para > 30 °C','ALERTA'],['Umidade','Transição para > 75 %','ALERTA'],['Offline','Grava primeiro no microSD; painel mostra "Operando offline" e sincroniza ao reconectar','INFO']];
 const EPS=[['GET','/api/status'],['POST','/api/entrega/iniciar'],['POST','/api/entrega/finalizar'],['GET','/api/eventos?pedido='],['GET','/api/relatorio?id=']];
 
@@ -168,7 +168,7 @@ function newOrder(id){orders[id]={id,ev:[],ativa:true,t0:Date.now(),t1:0,max:{t:
 function addEvent(cat,tipo,valor,nivel){const p=orders[state.ped];if(!p)return;p.ev.push({id:p.ev.length+1,ts:ts(),tipo,valor,nivel,cat,sync:state.wifi});if(nivel!=='INFO')alarm(tipo+' ('+valor+')');draw()}
 function alarm(m){led=buz=true;motivo=m;clearTimeout(tAl);tAl=setTimeout(()=>{led=buz=false;motivo=''},2500)}
 function toast(t){$('toast').textContent=t;clearTimeout(tToast);tToast=setTimeout(()=>$('toast').textContent='',3000)}
-function statusJSON(){const p=orders[state.ped];return{pedido_id:state.ped,entrega_ativa:!!(p&&p.ativa),wifi_conectado:state.wifi,sd_ok:true,bme280_ok:true,rtc_timestamp:ts(),sensores:{temperatura_c:+sim.t.toFixed(1),umidade_pct:+sim.u.toFixed(1),inclinacao_graus:+sim.i.toFixed(1),aceleracao_g:+sim.a.toFixed(2)},atuadores:{led,buzzer:buz}}}
+function statusJSON(){const p=orders[state.ped];return{pedido_id:state.ped,entrega_ativa:!!(p&&p.ativa),wifi_conectado:state.wifi,sd_ok:true,dht_ok:true,rtc_timestamp:ts(),sensores:{temperatura_c:+sim.t.toFixed(1),umidade_pct:+sim.u.toFixed(1),inclinacao_graus:+sim.i.toFixed(1),aceleracao_g:+sim.a.toFixed(2)},atuadores:{led,buzzer:buz}}}
 function reportSummary(id){const p=orders[id];if(!p)return{erro:'pedido não encontrado'};return{pedido_id:id,total_eventos:p.ev.length,total_alertas:p.ev.filter(e=>e.nivel!=='INFO').length,temp_max_c:+p.max.t.toFixed(1),pico_impacto_g:+p.max.a.toFixed(2),eventos:p.ev}}
 function mock(m,path,b){
  if(path==='/api/status')return statusJSON();
@@ -228,8 +228,8 @@ function render(st){
  $('s-dot').style.background=at?'var(--ok)':'var(--mu)';$('s-ent').textContent=at?'Em andamento':'Finalizada / aguardando';$('s-ent').className=at?'ok':'';
  $('s-wifi').textContent=wf?'Conectado':'Sem conexão — operando offline (apenas microSD)';$('s-wifi').className=wf?'ok':'wr';
  $('s-sd').textContent=st.sd_ok?'Gravando OK':'Sem cartão / RAM';$('s-sd').className=st.sd_ok?'ok':'wr';
- const bmeConnected=st.bme280_ok!==false&&typeof s.temperatura_c==='number';
- $('s-bme').textContent=bmeConnected?'OK':'Ausente (teste sem BME280)';$('s-bme').className=bmeConnected?'ok':'wr';
+ const dhtConnected=(st.dht_ok!==false&&st.bme280_ok!==false)&&typeof s.temperatura_c==='number';
+ $('s-bme').textContent=dhtConnected?'OK':'Ausente';$('s-bme').className=dhtConnected?'ok':'wr';
  $('s-rtc').textContent=(st.rtc_timestamp||'').split(' ')[1]||'--';
  const pend=p?p.ev.filter(e=>!e.sync).length:0;$('s-pend').textContent=pend;$('s-pend').className=pend?'wr':'';
  $('b-ini').disabled=at;$('b-fim').disabled=!at;
