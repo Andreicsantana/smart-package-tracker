@@ -3,7 +3,7 @@ import { requestApi } from './services/apiService.js';
 
 const $ = id => document.getElementById(id);
 const maxHistory = 60;
-const state = { mode: 'sim', base: 'http://192.168.4.1', ped: 'PED-0001', rep: 'PED-0001', wifi: true, sound: true, tab: 'operador', filt: 'TODOS', pinnedOrder: false };
+const state = { mode: 'sim', base: 'http://192.168.4.1', ped: '', rep: '', wifi: true, sound: true, tab: 'operador', filt: 'TODOS', hasOrder: false };
 let orders = {}, led = false, buz = false, prevBuz = false, motivo = '', tAl, tToast, reqCounter = 0;
 const sim = { t: 24.6, u: 54, i: 3.2, a: 1, tT: 24.6, uT: 54, iT: 3, imp: 0, ts: 0, lastImp: 0, fI: false, fT: false, fU: false };
 const history = { t: [], u: [], i: [], a: [] };
@@ -103,16 +103,33 @@ function finishLocal() {
 }
 
 async function consultOrder() {
-  const id = cleanOrderId($('in-ped').value);
+  const raw = $('in-ped').value.trim();
+  if (!raw) {
+    $('in-ped').focus();
+    return;
+  }
+  const id = cleanOrderId(raw);
   $('in-ped').value = id;
-  state.ped = id;
-  state.rep = id;
-  state.pinnedOrder = true;
-  if (!orders[id]) newOrder(id);
   if (state.mode === 'real') {
-    await loadRemoteReport(id);
+    const found = await loadRemoteReport(id);
+    if (!found) {
+      state.hasOrder = false;
+      $('op-body').hidden = true;
+      $('b-rel').hidden = true;
+      $('s-file').textContent = 'Pedido não localizado';
+      $('h-state').textContent = 'Pedido ' + id + ' não encontrado';
+      $('h-state').className = 'state-title wr';
+      return;
+    }
+    state.ped = id;
+    state.rep = id;
+    state.hasOrder = true;
     await tick();
   } else {
+    state.ped = id;
+    state.rep = id;
+    state.hasOrder = true;
+    if (!orders[id]) newOrder(id);
     draw();
   }
 }
@@ -207,13 +224,24 @@ function render(st) {
   }
   const at = !!st.entrega_ativa, wf = st.wifi_conectado;
   const alCount = p ? p.ev.filter(e => e.nivel !== 'INFO').length : 0;
+  const crCount = p ? p.ev.filter(e => levelClass(e.nivel) === 'cr').length : 0;
+  const isFinished = !at && p && (p.t1 > 0 || p.ev.length > 0);
+  $('op-body').hidden = !state.hasOrder;
+  $('b-rel').hidden = !state.hasOrder;
+  $('live-panels').hidden = !at;
   const hState = $('h-state');
-  if (motivo) {
+  if (!state.hasOrder) {
+    hState.textContent = 'Consulte um pedido';
+    hState.className = 'state-title';
+  } else if (motivo) {
     hState.textContent = 'Alerta agora · ' + motivo;
     hState.className = 'state-title cr alert-active';
   } else if (at) {
     hState.textContent = alCount ? 'Em trânsito · ' + alCount + (alCount === 1 ? ' ocorrência' : ' ocorrências') : 'Em trânsito · íntegra';
-    hState.className = 'state-title ' + (alCount ? 'wr' : 'ok');
+    hState.className = 'state-title ' + (crCount ? 'cr' : alCount ? 'wr' : 'ok');
+  } else if (isFinished) {
+    hState.textContent = alCount ? 'Entrega finalizada · ' + alCount + (alCount === 1 ? ' ocorrência' : ' ocorrências') : 'Entrega finalizada · íntegra';
+    hState.className = 'state-title ' + (crCount ? 'cr' : alCount ? 'wr' : 'ok');
   } else {
     hState.textContent = 'Aguardando entrega';
     hState.className = 'state-title';
@@ -244,15 +272,32 @@ function render(st) {
 }
 
 async function tick() {
+  if (!state.hasOrder || !state.ped) return;
+  const current = orders[state.ped];
+  if (state.mode === 'real' && current && !current.ativa) {
+    render({
+      pedido_id: state.ped,
+      entrega_ativa: false,
+      wifi_conectado: false,
+      sd_ok: true,
+      dht_ok: !!current.max.t,
+      rtc_timestamp: current.ev.length ? current.ev[current.ev.length - 1].ts : '',
+      sensores: { temperatura_c: null, umidade_pct: null, inclinacao_graus: 0, aceleracao_g: 1 },
+      atuadores: { led: false, buzzer: false }
+    });
+    return;
+  }
   if (state.mode === 'sim') simStep();
-  const statusPath = state.pinnedOrder ? '/api/status?pedido=' + encodeURIComponent(state.ped) : '/api/status';
-  const st = state.mode === 'sim' ? statusJSON() : await callApi('GET', statusPath, null, true);
+  const st = state.mode === 'sim' ? statusJSON() : await callApi('GET', '/api/status?pedido=' + encodeURIComponent(state.ped), null, true);
   if (st && st.sensores) render(st);
   if (state.mode === 'real' && st && st.pedido_id) {
-    state.ped = cleanOrderId(st.pedido_id);
-    if (!state.pinnedOrder) $('in-ped').value = state.ped;
+    const wasActive = current ? current.ativa : false;
     if (!orders[state.ped]) newOrder(state.ped);
     orders[state.ped].ativa = !!st.entrega_ativa;
+    if (wasActive && !st.entrega_ativa) {
+      await loadRemoteReport(state.ped);
+      return;
+    }
     if (++reqCounter % 6 === 0) {
       const e = await callApi('GET', '/api/eventos?pedido=' + encodeURIComponent(state.ped), null, true);
       if (Array.isArray(e)) {
@@ -272,9 +317,11 @@ async function tick() {
 }
 
 function draw() {
-  const p = orders[state.ped];
-  $('t-ped').textContent = state.ped;
-  $('s-file').textContent = '/pedidos/' + state.ped + '.csv';
+  const p = state.hasOrder ? orders[state.ped] : null;
+  $('op-body').hidden = !state.hasOrder;
+  $('b-rel').hidden = !state.hasOrder;
+  $('t-ped').textContent = state.ped || '—';
+  $('s-file').textContent = state.hasOrder ? 'Pedido ' + state.ped : 'Informe o código do pedido para consultar';
   const list = (p ? p.ev : []).slice().reverse().filter(e => state.filt === 'TODOS' || e.nivel === state.filt || (state.filt === 'CRÍTICO' && e.nivel === 'CRITICO'));
   $('tb').innerHTML = list.length
     ? list.map(e => '<tr class="' + levelClass(e.nivel) + '"><td class="m mu">' + e.id + '</td><td class="m">' + e.ts + '</td><td><b>' + escapeHtml(e.tipo) + '</b></td><td class="m">' + escapeHtml(e.valor) + '</td><td><span class="sev-text ' + levelClass(e.nivel) + '">' + e.nivel + '</span></td><td>' + (e.sync ? '<span class="ok">microSD + Web</span>' : '<b class="wr">Apenas microSD</b>') + '</td></tr>').join('')
@@ -337,7 +384,7 @@ function go(t) {
 }
 
 async function loadRemoteReport(id) {
-  if (state.mode !== 'real') return;
+  if (state.mode !== 'real') return false;
   try {
     const r = await callApi('GET', '/api/relatorio?id=' + encodeURIComponent(id), null, true);
     if (r && r.pedido_id && Array.isArray(r.eventos)) {
@@ -357,6 +404,31 @@ async function loadRemoteReport(id) {
           sync: true
         }))
       };
+      draw();
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+async function syncOrdersList() {
+  if (state.mode !== 'real') return;
+  try {
+    const list = await callApi('GET', '/api/pedidos', null, true);
+    if (Array.isArray(list)) {
+      list.forEach(item => {
+        if (!item || !item.id) return;
+        if (!orders[item.id]) {
+          orders[item.id] = {
+            id: item.id,
+            ativa: !!item.active,
+            t0: item.started_at || Date.now(),
+            t1: item.finished_at || 0,
+            max: { t: item.max_temp_c || 0, u: item.max_hum_pct || 0, i: item.max_tilt_deg || 0, a: item.max_accel_g || 0 },
+            ev: []
+          };
+        }
+      });
       draw();
     }
   } catch {}
@@ -379,7 +451,7 @@ $('x-inc').onclick = () => needActive() && hold('iT', rnd(48, 75), 3500, 3);
 $('x-tmp').onclick = () => needActive() && hold('tT', rnd(32, 35), 9000, 24.6);
 $('x-umi').onclick = () => needActive() && hold('uT', rnd(80, 88), 9000, 54);
 $('x-wifi').onclick = toggleWifi;
-$('r-sel').onchange = e => { state.rep = e.target.value; draw(); };
+$('r-sel').onchange = e => { state.rep = e.target.value; if (state.mode === 'real') loadRemoteReport(state.rep); else draw(); };
 $('theme').onclick = () => {
   const d = document.documentElement;
   const dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches;
@@ -387,24 +459,14 @@ $('theme').onclick = () => {
 };
 addEventListener('hashchange', () => go(location.hash.slice(1)));
 
-try {
-  const s = JSON.parse(localStorage.getItem('sp') || 'null');
-  if (s && Object.keys(s).length) {
-    orders = s;
-    for (const k in orders) orders[k].ativa = false;
-    state.ped = state.rep = Object.keys(orders).pop();
-  }
-} catch {}
-if (!Object.keys(orders).length) {
-  newOrder('PED-0001');
-  addEvent('sis', 'Monitoramento iniciado', '/pedidos/PED-0001.csv criado', 'INFO');
-}
 const params = new URLSearchParams(location.search);
 const queryId = params.get('id'), queryApi = params.get('api');
 if (queryId) {
   const cleaned = cleanOrderId(queryId);
-  if (!orders[cleaned]) newOrder(cleaned);
+  state.ped = cleaned;
   state.rep = cleaned;
+  state.hasOrder = true;
+  $('in-ped').value = cleaned;
   location.hash = 'relatorio';
 }
 if (location.protocol.startsWith('http')) {
@@ -412,8 +474,9 @@ if (location.protocol.startsWith('http')) {
   state.base = queryApi ? queryApi.replace(/\/+$/, '') : location.origin;
   $('s-mode').textContent = location.hostname === '192.168.4.1' ? 'ESP32 real' : 'Servidor remoto';
 }
-if (state.mode === 'real' && queryId) loadRemoteReport(state.rep);
-$('in-ped').value = state.ped;
+if (state.mode === 'real' && queryId) {
+  loadRemoteReport(state.rep);
+}
 go(location.hash.slice(1) || 'operador');
 setInterval(tick, 500);
-tick();
+if (state.hasOrder) tick();

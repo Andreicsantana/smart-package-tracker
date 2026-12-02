@@ -30,96 +30,98 @@
   <section id="v-operador" style="display:grid;gap:16px">
     <div class="hero-bar">
       <div>
-        <div class="sm mu">Estado da carga · pedido <span id="s-file" class="m">/pedidos/PED-0001.csv</span></div>
-        <div class="state-title" id="h-state">Aguardando entrega</div>
+        <div class="sm mu" id="s-file">Informe o código do pedido para consultar</div>
+        <div class="state-title" id="h-state">Consulte um pedido</div>
       </div>
       <div class="row">
         <label class="sm mu">Pedido
-          <input id="in-ped" class="m" value="PED-0001" size="12" maxlength="20">
+          <input id="in-ped" class="m" placeholder="Ex.: PED-0001" size="14" maxlength="20">
         </label>
         <button class="btn p" id="b-search">Consultar pedido</button>
-        <button class="btn" id="b-rel">Ver relatório</button>
+        <button class="btn" id="b-rel" hidden>Ver relatório</button>
       </div>
     </div>
 
-    <div class="status-strip" aria-label="Telemetria do dispositivo">
-      <div class="st-item"><span>Entrega</span><b id="s-ent">—</b></div>
-      <div class="st-item"><span>Wi-Fi</span><b id="s-wifi">—</b></div>
-      <div class="st-item"><span>microSD</span><b id="s-sd">—</b></div>
-      <div class="st-item"><span>DHT11</span><b id="s-bme">—</b></div>
-      <div class="st-item"><span>RTC</span><b class="m" id="s-rtc">--:--:--</b></div>
-      <div class="st-item"><span>Fila de sincronia</span><b class="m" id="s-pend">0</b></div>
-      <div class="st-item"><span>Modo</span><b id="s-mode">Simulado</b></div>
-    </div>
+    <div id="op-body" hidden style="display:grid;gap:16px">
+      <div class="status-strip" aria-label="Telemetria do dispositivo">
+        <div class="st-item"><span>Entrega</span><b id="s-ent">—</b></div>
+        <div class="st-item"><span>Wi-Fi</span><b id="s-wifi">—</b></div>
+        <div class="st-item"><span>microSD</span><b id="s-sd">—</b></div>
+        <div class="st-item"><span>DHT11</span><b id="s-bme">—</b></div>
+        <div class="st-item"><span>RTC</span><b class="m" id="s-rtc">--:--:--</b></div>
+        <div class="st-item"><span>Fila de sincronia</span><b class="m" id="s-pend">0</b></div>
+        <div class="st-item"><span>Modo</span><b id="s-mode">Simulado</b></div>
+      </div>
 
-    <div class="asym">
-      <div class="card">
-        <h2>Sensores em tempo real</h2>
-        <div class="sr-list" id="sens"></div>
+      <div class="asym" id="live-panels">
+        <div class="card">
+          <h2>Sensores em tempo real</h2>
+          <div class="sr-list" id="sens"></div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <h2>Sinalização local</h2>
+            <button class="btn" id="b-som">Áudio ativo</button>
+          </div>
+          <div class="act-grid">
+            <div class="act-box">
+              <span class="ind" id="led" aria-hidden="true"></span>
+              <div>
+                <div class="sm" style="font-weight:600">LED de alerta</div>
+                <div class="sm m mu" id="led-s">GPIO 26: LOW</div>
+              </div>
+            </div>
+            <div class="act-box">
+              <span class="ind" id="bz" aria-hidden="true"></span>
+              <div>
+                <div class="sm" style="font-weight:600">Buzzer</div>
+                <div class="sm m mu" id="bz-s">GPIO 27: LOW</div>
+              </div>
+            </div>
+          </div>
+          <div class="sm mu" id="banner">Nenhuma regra violada no momento.</div>
+
+          <details class="bench">
+            <summary>Teste de bancada</summary>
+            <div class="row" style="justify-content:flex-start;gap:8px">
+              <button class="btn" id="x-imp">Simular impacto</button>
+              <button class="btn" id="x-inc">Simular inclinação</button>
+              <button class="btn" id="x-tmp">Simular calor</button>
+              <button class="btn" id="x-umi">Simular umidade</button>
+              <button class="btn" id="x-wifi">Simular queda de Wi-Fi</button>
+            </div>
+            <div class="sm mu" id="toast" style="margin-top:8px"></div>
+          </details>
+        </div>
       </div>
 
       <div class="card">
         <div class="row">
-          <h2>Sinalização local</h2>
-          <button class="btn" id="b-som">Áudio ativo</button>
-        </div>
-        <div class="act-grid">
-          <div class="act-box">
-            <span class="ind" id="led" aria-hidden="true"></span>
-            <div>
-              <div class="sm" style="font-weight:600">LED de alerta</div>
-              <div class="sm m mu" id="led-s">GPIO 26: LOW</div>
-            </div>
+          <div>
+            <h2>Registro de eventos</h2>
+            <div class="sm mu">Histórico gravado até a entrega · pedido <b id="t-ped" class="m"></b></div>
           </div>
-          <div class="act-box">
-            <span class="ind" id="bz" aria-hidden="true"></span>
-            <div>
-              <div class="sm" style="font-weight:600">Buzzer</div>
-              <div class="sm m mu" id="bz-s">GPIO 27: LOW</div>
-            </div>
+          <div class="row">
+            <div id="filt" class="filt-bar" role="tablist" aria-label="Filtro de severidade"></div>
+            <button class="btn" id="b-csv">Exportar CSV</button>
           </div>
         </div>
-        <div class="sm mu" id="banner">Nenhuma regra violada no momento.</div>
-
-        <details class="bench">
-          <summary>Teste de bancada</summary>
-          <div class="row" style="justify-content:flex-start;gap:8px">
-            <button class="btn" id="x-imp">Simular impacto</button>
-            <button class="btn" id="x-inc">Simular inclinação</button>
-            <button class="btn" id="x-tmp">Simular calor</button>
-            <button class="btn" id="x-umi">Simular umidade</button>
-            <button class="btn" id="x-wifi">Simular queda de Wi-Fi</button>
-          </div>
-          <div class="sm mu" id="toast" style="margin-top:8px"></div>
-        </details>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="row">
-        <div>
-          <h2>Registro de eventos</h2>
-          <div class="sm mu">Histórico gravado no cartão com carimbo RTC · pedido <b id="t-ped" class="m"></b></div>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Data e hora</th>
+                <th>Evento</th>
+                <th>Valor</th>
+                <th>Nível</th>
+                <th>Armazenamento</th>
+              </tr>
+            </thead>
+            <tbody id="tb"></tbody>
+          </table>
         </div>
-        <div class="row">
-          <div id="filt" class="filt-bar" role="tablist" aria-label="Filtro de severidade"></div>
-          <button class="btn" id="b-csv">Exportar CSV</button>
-        </div>
-      </div>
-      <div class="tw">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Data e hora</th>
-              <th>Evento</th>
-              <th>Valor</th>
-              <th>Nível</th>
-              <th>Armazenamento</th>
-            </tr>
-          </thead>
-          <tbody id="tb"></tbody>
-        </table>
       </div>
     </div>
   </section>
