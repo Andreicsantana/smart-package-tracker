@@ -75,6 +75,8 @@ float maxTempC = 0.0f;
 float maxHumPct = 0.0f;
 float maxTiltDeg = 0.0f;
 float maxAccelG = 0.0f;
+float lastLoggedTempC = NAN;
+float lastLoggedHumPct = NAN;
 
 bool ledActive = false;
 bool buzzerActive = false;
@@ -337,6 +339,8 @@ void startDelivery(const String& orderId) {
   maxHumPct = 0.0f;
   maxTiltDeg = 0.0f;
   maxAccelG = 0.0f;
+  lastLoggedTempC = NAN;
+  lastLoggedHumPct = NAN;
   tiltStartMs = 0;
   tiltTriggered = false;
   tempTriggered = false;
@@ -682,6 +686,10 @@ void loop() {
 
   if (dhtOk && !isnan(currentTempC)) {
     if (currentTempC > maxTempC) maxTempC = currentTempC;
+    if (isnan(lastLoggedTempC) || fabsf(currentTempC - lastLoggedTempC) >= 1.0f) {
+      lastLoggedTempC = currentTempC;
+      recordEvent("Temperatura registrada", String(currentTempC, 1) + " C", "INFO");
+    }
     bool overTemp = currentTempC > tempThresholdC;
     if (overTemp && !tempTriggered) {
       recordEvent("Temperatura acima de 30 C", String(currentTempC, 1) + " C", "ALERTA");
@@ -691,6 +699,10 @@ void loop() {
 
   if (dhtOk && !isnan(currentHumPct)) {
     if (currentHumPct > maxHumPct) maxHumPct = currentHumPct;
+    if (isnan(lastLoggedHumPct) || fabsf(currentHumPct - lastLoggedHumPct) >= 3.0f) {
+      lastLoggedHumPct = currentHumPct;
+      recordEvent("Umidade registrada", String(currentHumPct, 1) + " %", "INFO");
+    }
     bool overHum = currentHumPct > humThresholdPct;
     if (overHum && !humTriggered) {
       recordEvent("Umidade acima de 75 %", String(currentHumPct, 1) + " %", "ALERTA");
