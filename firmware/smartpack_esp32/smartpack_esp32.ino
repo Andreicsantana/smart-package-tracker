@@ -23,8 +23,11 @@ const int ledPin = 26;
 const int buzzerPin = 27;
 const int dhtPin = 4;
 
-const float impactThresholdG = 0.55f;
+const float lightImpactThresholdG = 0.25f;
+const float moderateImpactThresholdG = 1.20f;
+const float criticalImpactThresholdG = 2.20f;
 const unsigned long impactDebounceMs = 350;
+const unsigned long lightImpactDebounceMs = 800;
 const float tiltThresholdDeg = 40.0f;
 const unsigned long tiltDurationMs = 2000;
 const float tempThresholdC = 30.0f;
@@ -325,7 +328,7 @@ void recordEvent(const String& type, const String& value, const String& level) {
   }
 
   appendEventToSd(ev);
-  if (level != "INFO") {
+  if (level == "CRITICO") {
     triggerAlarm();
   }
   Serial.printf("[%s] %s | %s (%s)\n", ev.timestamp.c_str(), level.c_str(), type.c_str(), value.c_str());
@@ -666,10 +669,18 @@ void loop() {
   if (currentAccelG > maxAccelG) maxAccelG = currentAccelG;
   if (currentTiltDeg > maxTiltDeg) maxTiltDeg = currentTiltDeg;
 
-  if (mpuOk && fabsf(currentAccelG - 1.0f) > impactThresholdG && (now - lastImpactMs) > impactDebounceMs) {
+  float deltaG = fabsf(currentAccelG - 1.0f);
+  if (mpuOk && deltaG > criticalImpactThresholdG && (now - lastImpactMs) > impactDebounceMs) {
     lastImpactMs = now;
-    recordEvent("Impacto detectado", String(currentAccelG, 2) + " g", "CRITICO");
+    recordEvent("Impacto critico detectado", String(currentAccelG, 2) + " g", "CRITICO");
     syncEventsToRemote();
+  } else if (mpuOk && deltaG > moderateImpactThresholdG && (now - lastImpactMs) > impactDebounceMs) {
+    lastImpactMs = now;
+    recordEvent("Impacto moderado detectado", String(currentAccelG, 2) + " g", "ALERTA");
+    syncEventsToRemote();
+  } else if (mpuOk && deltaG > lightImpactThresholdG && (now - lastImpactMs) > lightImpactDebounceMs) {
+    lastImpactMs = now;
+    recordEvent("Movimentacao / impacto leve", String(currentAccelG, 2) + " g", "INFO");
   }
 
   if (mpuOk && currentTiltDeg > tiltThresholdDeg) {
