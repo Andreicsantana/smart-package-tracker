@@ -37,11 +37,7 @@ function alarm(m) {
   tAl = setTimeout(() => { led = buz = false; motivo = ''; }, 2500);
 }
 
-function toast(t) {
-  $('toast').textContent = t;
-  clearTimeout(tToast);
-  tToast = setTimeout(() => $('toast').textContent = '', 3000);
-}
+function toast() {}
 
 function statusJSON() {
   const p = orders[state.ped];
@@ -262,12 +258,6 @@ function render(st) {
   $('s-pend').className = 'm ' + (pend ? 'wr' : '');
   led = st.atuadores.led;
   buz = st.atuadores.buzzer;
-  $('led').className = 'ind' + (led ? ' led-on' : '');
-  $('bz').className = 'ind' + (buz ? ' bz-on' : '');
-  $('led-s').textContent = 'GPIO 26: ' + (led ? 'HIGH' : 'LOW');
-  $('bz-s').textContent = 'GPIO 27: ' + (buz ? 'HIGH' : 'LOW');
-  $('banner').innerHTML = motivo ? '<b class="cr">Alerta ativo:</b> ' + escapeHtml(motivo) : 'Nenhuma regra violada no momento.';
-  if (buz && !prevBuz) beep();
   prevBuz = buz;
 }
 
@@ -340,6 +330,34 @@ function draw() {
     vr.className = 'verdict ' + (cr ? 'cr' : al.length ? 'wr' : 'ok');
     vr.textContent = cr ? 'Ocorrências críticas registradas' : al.length ? al.length + ' ocorrência(s) registrada(s)' : 'Transporte dentro dos padrões';
     $('r-kpi').innerHTML = [['Duração', formatDuration(r)], ['Eventos', r.ev.length], ['Alertas', al.length], ['Temp. máx.', f(r.max.t, '°C', 1)], ['Umid. máx.', f(r.max.u, '%', 1)], ['Pico de impacto', f(r.max.a, 'g', 2)], ['Inclinação máx.', f(r.max.i, '°', 0)]].map(k => '<div class="kpi"><span class="sm mu">' + k[0] + '</span><b>' + k[1] + '</b></div>').join('');
+    const catCounts = [
+      ['Impacto', r.ev.filter(e => e.cat === 'imp').length, 'cr'],
+      ['Inclinação', r.ev.filter(e => e.cat === 'inc').length, 'wr'],
+      ['Temperatura', r.ev.filter(e => e.cat === 'temp').length, 'wr'],
+      ['Umidade', r.ev.filter(e => e.cat === 'umid').length, 'wr'],
+      ['Sistema', r.ev.filter(e => e.cat === 'sis').length, 'ok']
+    ];
+    const maxCat = Math.max(1, ...catCounts.map(c => c[1]));
+    const barsHtml = '<div class="dash-box"><h3>Ocorrências por tipo</h3>' + catCounts.map(c => '<div class="bar-row"><span class="mu">' + c[0] + '</span><div class="bar-track"><div class="bar-fill ' + c[2] + '" style="width:' + Math.round((c[1] / maxCat) * 100) + '%"></div></div><b class="m" style="text-align:right">' + c[1] + '</b></div>').join('') + '</div>';
+    const impPts = r.ev.filter(e => e.cat === 'imp').map(e => parseFloat(String(e.valor).replace(',', '.'))).filter(n => !Number.isNaN(n));
+    const chartW = 280, chartH = 110;
+    let impSvg = '<div class="sm mu">Nenhum impacto registrado neste pedido.</div>';
+    if (impPts.length) {
+      const maxG = Math.max(3.5, ...impPts);
+      const pts = impPts.map((g, idx) => {
+        const x = impPts.length === 1 ? chartW / 2 : (idx * (chartW - 16) / (impPts.length - 1)) + 8;
+        const y = chartH - 12 - (g / maxG) * (chartH - 24);
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      const limY = (chartH - 12 - (3.2 / maxG) * (chartH - 24)).toFixed(1);
+      const dots = impPts.map((g, idx) => {
+        const x = impPts.length === 1 ? chartW / 2 : (idx * (chartW - 16) / (impPts.length - 1)) + 8;
+        const y = chartH - 12 - (g / maxG) * (chartH - 24);
+        return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3" fill="' + (g > 3.2 ? 'var(--cr)' : 'var(--tx)') + '"/>';
+      }).join('');
+      impSvg = '<svg class="chart-svg" viewBox="0 0 ' + chartW + ' ' + chartH + '" preserveAspectRatio="none"><line x1="0" x2="' + chartW + '" y1="' + limY + '" y2="' + limY + '" stroke="var(--cr)" stroke-dasharray="3 3" opacity=".6"/><polyline points="' + pts + '" fill="none" stroke="var(--tx)" stroke-width="1.5"/>' + dots + '</svg><div class="sm mu">Linha tracejada: limite crítico (3,20 g) · ' + impPts.length + ' registro(s)</div>';
+    }
+    $('r-dash').innerHTML = barsHtml + '<div class="dash-box"><h3>Curva de impactos (g)</h3>' + impSvg + '</div>';
     $('r-ck').innerHTML = [['imp', 'Impacto (|a−1| <= 1,2 g)'], ['inc', 'Inclinação (<= 40° ou < 2 s)'], ['temp', 'Temperatura (<= 30 °C)'], ['umid', 'Umidade (<= 75 %)']].map(c => {
       const n = r.ev.filter(e => e.cat === c[0]).length;
       return '<div class="kpi"><span class="sm mu">' + c[1] + '</span><b class="' + (n ? 'cr' : 'ok') + '" style="font-size:14px">' + (n ? n + ' ocorrência(s)' : 'Conforme') + '</b></div>';
@@ -444,13 +462,17 @@ $('in-ped').onkeydown = e => { if (e.key === 'Enter') consultOrder(); };
 $('b-rel').onclick = () => go('relatorio');
 $('b-csv').onclick = exportCsv;
 $('b-csv2').onclick = exportCsv;
+$('b-print').onclick = () => window.print();
+$('b-copy').onclick = async () => {
+  if (!state.rep) return;
+  const link = location.origin + '/relatorio?id=' + encodeURIComponent(state.rep);
+  try {
+    await navigator.clipboard.writeText(link);
+    $('b-copy').textContent = 'Link copiado';
+    setTimeout(() => $('b-copy').textContent = 'Copiar link', 2000);
+  } catch {}
+};
 $('b-qr').onclick = () => go('relatorio');
-$('b-som').onclick = () => { state.sound = !state.sound; $('b-som').textContent = state.sound ? 'Áudio ativo' : 'Áudio mudo'; };
-$('x-imp').onclick = () => needActive() && (sim.imp = rnd(2.4, 3.6));
-$('x-inc').onclick = () => needActive() && hold('iT', rnd(48, 75), 3500, 3);
-$('x-tmp').onclick = () => needActive() && hold('tT', rnd(32, 35), 9000, 24.6);
-$('x-umi').onclick = () => needActive() && hold('uT', rnd(80, 88), 9000, 54);
-$('x-wifi').onclick = toggleWifi;
 $('r-sel').onchange = e => { state.rep = e.target.value; if (state.mode === 'real') loadRemoteReport(state.rep); else draw(); };
 $('theme').onclick = () => {
   const d = document.documentElement;

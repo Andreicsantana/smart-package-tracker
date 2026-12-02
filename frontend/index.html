@@ -53,47 +53,9 @@
         <div class="st-item"><span>Modo</span><b id="s-mode">Simulado</b></div>
       </div>
 
-      <div class="asym" id="live-panels">
-        <div class="card">
-          <h2>Sensores em tempo real</h2>
-          <div class="sr-list" id="sens"></div>
-        </div>
-
-        <div class="card">
-          <div class="row">
-            <h2>Sinalização local</h2>
-            <button class="btn" id="b-som">Áudio ativo</button>
-          </div>
-          <div class="act-grid">
-            <div class="act-box">
-              <span class="ind" id="led" aria-hidden="true"></span>
-              <div>
-                <div class="sm" style="font-weight:600">LED de alerta</div>
-                <div class="sm m mu" id="led-s">GPIO 26: LOW</div>
-              </div>
-            </div>
-            <div class="act-box">
-              <span class="ind" id="bz" aria-hidden="true"></span>
-              <div>
-                <div class="sm" style="font-weight:600">Buzzer</div>
-                <div class="sm m mu" id="bz-s">GPIO 27: LOW</div>
-              </div>
-            </div>
-          </div>
-          <div class="sm mu" id="banner">Nenhuma regra violada no momento.</div>
-
-          <details class="bench">
-            <summary>Teste de bancada</summary>
-            <div class="row" style="justify-content:flex-start;gap:8px">
-              <button class="btn" id="x-imp">Simular impacto</button>
-              <button class="btn" id="x-inc">Simular inclinação</button>
-              <button class="btn" id="x-tmp">Simular calor</button>
-              <button class="btn" id="x-umi">Simular umidade</button>
-              <button class="btn" id="x-wifi">Simular queda de Wi-Fi</button>
-            </div>
-            <div class="sm mu" id="toast" style="margin-top:8px"></div>
-          </details>
-        </div>
+      <div class="card" id="live-panels">
+        <h2>Sensores em tempo real</h2>
+        <div class="sr-list" id="sens"></div>
       </div>
 
       <div class="card">
@@ -136,17 +98,22 @@
         </div>
         <div class="verdict" id="r-ver"></div>
       </div>
-      <label class="sm mu">Selecionar pedido
+      <label class="sm mu no-print">Selecionar pedido
         <select id="r-sel"></select>
       </label>
       <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))" id="r-kpi"></div>
+      <div class="dash-grid" id="r-dash"></div>
       <div>
         <h3>Conformidade</h3>
         <div class="g" style="margin-top:8px" id="r-ck"></div>
       </div>
       <div class="row">
         <h3>Linha do tempo</h3>
-        <button class="btn" id="b-csv2">Baixar log (.csv)</button>
+        <div class="row no-print">
+          <button class="btn" id="b-copy">Copiar link</button>
+          <button class="btn" id="b-print">Imprimir / PDF</button>
+          <button class="btn" id="b-csv2">Baixar log (.csv)</button>
+        </div>
       </div>
       <div class="tl" id="r-tl"></div>
       <div class="sm mu">Registro das condições físicas e ambientais durante o transporte. Rota de consulta: <span class="m">/relatorio?id=...</span></div>
