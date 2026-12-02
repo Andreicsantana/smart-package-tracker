@@ -3,114 +3,228 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SmartPack ESP32 — Rastreabilidade de Transporte</title>
+<title>SmartPack — Rastreabilidade de transporte</title>
 <link rel="stylesheet" href="styles/main.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="js/qrcode.min.js"></script>
 </head>
 <body>
-<header><div class="w row">
-  <div><h1>📦 SmartPack ESP32 — Rastreabilidade de Transporte</h1><div class="sm mu">Embarcados &amp; Robótica · Gustavo, Andrei e Pietro · Prof. Igor Chaves de Almeida</div></div>
-  <div class="row"><nav id="nav"></nav><button class="btn" id="theme" title="Tema">☾</button></div>
-</div></header>
+<header>
+  <div class="w row">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+      <div>
+        <h1>SmartPack — Rastreabilidade de transporte</h1>
+        <div class="sm mu">Monitoramento de condições físicas e ambientais</div>
+      </div>
+    </div>
+    <div class="row">
+      <nav id="nav" aria-label="Navegação principal"></nav>
+      <button class="btn ic" id="theme" aria-label="Alternar tema" title="Alternar tema">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
 
 <main>
-<section class="card"><div class="row">
-  <div class="row" style="justify-content:flex-start">
-    <span class="chip"><span class="dot" id="s-dot"></span>Entrega: <b id="s-ent">—</b></span>
-    <span class="chip">📶 Wi-Fi: <b id="s-wifi">—</b></span>
-    <span class="chip">💾 microSD: <b id="s-sd" class="ok">Gravando OK</b></span>
-    <span class="chip">🌡 DHT11: <b id="s-bme" class="mu">—</b></span>
-    <span class="chip">🕒 RTC DS3231: <b class="m" id="s-rtc">--:--:--</b></span>
-    <span class="chip">⏳ Fila de sincronização: <b id="s-pend">0</b></span>
-    <span class="chip">Modo: <b id="s-mode">Simulado</b></span>
-  </div>
-</div></section>
-
-<div id="v-operador" style="display:grid;gap:14px">
-  <div class="g2">
-    <div class="card">
-      <div class="row"><div><h3>Controle de operação</h3><h2>Gerenciamento da entrega</h2></div>
-      <label class="sm mu">ID do pedido <input id="in-ped" class="m" value="PED-0001" size="12" maxlength="20"></label></div>
-      <p class="sm mu" style="margin:0">Ao iniciar, o ESP32 cria <code id="s-file">/pedidos/PED-0001.csv</code> no microSD e monitora o barramento I²C (MPU6050, DS3231) e o DHT11 (GPIO 4). Toda gravação vai primeiro ao cartão; o Wi-Fi é só espelho.</p>
-      <div class="row" style="justify-content:flex-start"><button class="btn g1" id="b-ini">▶ Iniciar entrega</button><button class="btn r" id="b-fim">■ Finalizar entrega</button><button class="btn p" id="b-rel">Ver relatório</button></div>
-    </div>
-    <div class="card">
-      <div class="row"><div><h3>Sinalização local</h3><h2>LED &amp; Buzzer ativo</h2></div><button class="btn" id="b-som">🔊 Áudio ON</button></div>
-      <div class="row" style="justify-content:space-around;background:var(--sf);border-radius:12px;padding:12px">
-        <div style="text-align:center"><div class="led" id="led" style="margin:auto"></div><div class="sm">LED (220 Ω)</div><div class="sm m mu" id="led-s">GPIO 26: LOW</div></div>
-        <div style="text-align:center"><div class="bz" id="bz" style="margin:auto">🔔</div><div class="sm">Buzzer</div><div class="sm m mu" id="bz-s">GPIO 27: LOW</div></div>
+  <section id="v-operador" style="display:grid;gap:16px">
+    <div class="hero-bar">
+      <div>
+        <div class="sm mu">Estado da carga · pedido <span id="s-file" class="m">/pedidos/PED-0001.csv</span></div>
+        <div class="state-title" id="h-state">Aguardando entrega</div>
       </div>
-      <div class="sm mu" id="banner">Nenhuma regra violada no momento.</div>
+      <div class="row">
+        <label class="sm mu">Pedido
+          <input id="in-ped" class="m" value="PED-0001" size="12" maxlength="20">
+        </label>
+        <button class="btn p" id="b-ini">Iniciar entrega</button>
+        <button class="btn r" id="b-fim">Finalizar entrega</button>
+        <button class="btn" id="b-rel">Ver relatório</button>
+      </div>
     </div>
-  </div>
 
-  <div class="card"><h3>Simular bancada (aplica as regras reais da seção 3.2)</h3>
-    <div class="row" style="justify-content:flex-start">
-      <button class="btn" id="x-imp">⚡ Impacto (|a−1| &gt; 1,2 g)</button>
-      <button class="btn" id="x-inc">↻ Inclinação (&gt; 40° por 2 s)</button>
-      <button class="btn" id="x-tmp">🌡 Calor (&gt; 30 °C)</button>
-      <button class="btn" id="x-umi">💧 Umidade (&gt; 75 %)</button>
-      <button class="btn" id="x-wifi">📴 Queda de Wi-Fi</button>
-    </div><div class="sm" id="toast"></div></div>
-
-  <div class="g" id="sens"></div>
-
-  <div class="card">
-    <div class="row"><div><h2>Registro de eventos (microSD)</h2><div class="sm mu">Carimbo de data/hora do RTC DS3231 · pedido <b id="t-ped" class="m"></b></div></div>
-      <div class="row"><span id="filt" class="row" style="gap:4px"></span><button class="btn" id="b-csv">⬇ Exportar CSV</button></div></div>
-    <div class="tw"><table><thead><tr><th>#</th><th>Data / hora (RTC)</th><th>Evento</th><th>Valor</th><th>Nível</th><th>Armazenamento</th></tr></thead><tbody id="tb"></tbody></table></div>
-  </div>
-</div>
-
-<div id="v-relatorio" hidden style="max-width:780px;width:100%;margin:auto"><div class="card" style="gap:16px">
-  <div class="row"><div><h3>Relatório de rastreabilidade de transporte</h3><h2 style="font-size:22px">Pedido <span class="m ok" id="r-id" style="color:var(--ac)"></span></h2>
-    <div class="sm mu">Embalagem reutilizável inteligente #CX-01 · Produto frágil · <span id="r-sts"></span></div></div>
-    <div><span class="pill" id="r-ver" style="padding:8px 14px;font-size:13px"></span></div></div>
-  <label class="sm mu">Pedido: <select id="r-sel"></select></label>
-  <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))" id="r-kpi"></div>
-  <div><h3>Conformidade com as regras</h3><div class="g" style="margin-top:8px" id="r-ck"></div></div>
-  <div class="row"><h3>Linha do tempo da entrega</h3><button class="btn" id="b-csv2">⬇ Baixar log completo (.csv)</button></div>
-  <div class="tl" id="r-tl"></div>
-  <div class="sm mu">Este relatório registra as condições físicas e ambientais da embalagem durante o trajeto. Rota pública: <span class="m">/relatorio?id=…</span></div>
-</div></div>
-
-<div id="v-qrcode" hidden style="width:100%"><div class="lab">
-  <div class="sm" style="font-weight:800;letter-spacing:.1em;color:#4f46e5">EMBALAGEM INTELIGENTE REUTILIZÁVEL</div>
-  <h2 style="color:#111;font-size:20px">Rastreabilidade da entrega</h2>
-  <div class="sm" style="color:#444">Escaneie com a câmera do celular para ver o histórico de temperatura, inclinação e impactos desta entrega.</div>
-  <div id="qr" style="padding:10px;background:#fff;border:2px solid #111;border-radius:12px"></div>
-  <div style="background:#eee;border-radius:10px;padding:8px 12px;width:100%" class="m"><div class="sm" style="color:#666">PEDIDO VINCULADO</div><b id="qr-id" style="font-size:18px">PED-0001</b><div id="qr-url" class="sm" style="color:#4f46e5;word-break:break-all"></div></div>
-  <button class="btn p" id="b-qr" style="width:100%">Simular leitura do QR Code</button>
-</div></div>
-
-<div id="v-hardware" hidden style="display:grid;gap:14px"><div class="card"><h2>Pinout e BOM fechada</h2>
-  <div class="row" style="justify-content:flex-start"><span class="chip">I²C 0x68 · DS3231</span><span class="chip">I²C 0x69 · MPU6050 (AD0 → 3V3)</span><span class="chip">GPIO 4 · DHT11</span></div>
-  <div class="tw"><table><thead><tr><th>Componente</th><th>Interface</th><th>Pinos</th><th>Endereço</th><th>Observação</th></tr></thead><tbody id="hw"></tbody></table></div></div>
-  <div class="card"><h2>Regras de processamento (seção 3.2)</h2>
-  <div class="tw"><table><thead><tr><th>Regra</th><th>Condição</th><th>Nível</th></tr></thead><tbody id="rl"></tbody></table></div></div></div>
-
-<div id="v-api" hidden style="display:grid;gap:14px"><div class="g2">
-  <div class="card"><h2>Camada de dados (REST)</h2>
-    <div class="sm mu">No modo simulado um mock responde no navegador; no modo real, as chamadas vão ao ESP32 (<span class="m">192.168.4.1</span>) ou ao servidor remoto (<span class="m">api/</span>).</div>
-    <div class="row" style="justify-content:flex-start"><select id="a-mode"><option value="sim">Simulado (navegador)</option><option value="real">ESP32 / Servidor remoto</option></select><input id="a-base" class="m" value="http://192.168.4.1" size="26"></div>
-    <div id="a-eps" style="display:grid;gap:6px"></div>
-    <button class="btn" id="a-reset">Reiniciar dados da demo</button>
-    <hr style="border:0;border-top:1px solid var(--bd);width:100%">
-    <h2>Configurar Wi-Fi e Nuvem do ESP32</h2>
-    <div class="sm mu">Conectado ao Wi-Fi <span class="m">SmartPack-ESP32</span>, envie uma rede 2,4 GHz e a URL da API remota para o ESP32 salvar na flash e enviar logs em tempo real.</div>
-    <div class="g" style="grid-template-columns:1fr 1fr">
-      <input id="w-ssid" placeholder="Nome do Wi-Fi (2.4 GHz)">
-      <input id="w-pass" type="password" placeholder="Senha do Wi-Fi">
+    <div class="status-strip" aria-label="Telemetria do dispositivo">
+      <div class="st-item"><span>Entrega</span><b id="s-ent">—</b></div>
+      <div class="st-item"><span>Wi-Fi</span><b id="s-wifi">—</b></div>
+      <div class="st-item"><span>microSD</span><b id="s-sd">—</b></div>
+      <div class="st-item"><span>DHT11</span><b id="s-bme">—</b></div>
+      <div class="st-item"><span>RTC</span><b class="m" id="s-rtc">--:--:--</b></div>
+      <div class="st-item"><span>Fila de sincronia</span><b class="m" id="s-pend">0</b></div>
+      <div class="st-item"><span>Modo</span><b id="s-mode">Simulado</b></div>
     </div>
-    <input id="w-api" class="m" placeholder="URL da API remota (ex.: http://192.168.1.10:3000)">
-    <div class="row" style="justify-content:flex-start">
-      <button class="btn p" id="w-save">Salvar e conectar ESP32</button>
-      <button class="btn" id="w-check">Verificar status Wi-Fi</button>
+
+    <div class="asym">
+      <div class="card">
+        <h2>Sensores em tempo real</h2>
+        <div class="sr-list" id="sens"></div>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <h2>Sinalização local</h2>
+          <button class="btn" id="b-som">Áudio ativo</button>
+        </div>
+        <div class="act-grid">
+          <div class="act-box">
+            <span class="ind" id="led" aria-hidden="true"></span>
+            <div>
+              <div class="sm" style="font-weight:600">LED de alerta</div>
+              <div class="sm m mu" id="led-s">GPIO 26: LOW</div>
+            </div>
+          </div>
+          <div class="act-box">
+            <span class="ind" id="bz" aria-hidden="true"></span>
+            <div>
+              <div class="sm" style="font-weight:600">Buzzer</div>
+              <div class="sm m mu" id="bz-s">GPIO 27: LOW</div>
+            </div>
+          </div>
+        </div>
+        <div class="sm mu" id="banner">Nenhuma regra violada no momento.</div>
+
+        <details class="bench">
+          <summary>Teste de bancada</summary>
+          <div class="row" style="justify-content:flex-start;gap:8px">
+            <button class="btn" id="x-imp">Simular impacto</button>
+            <button class="btn" id="x-inc">Simular inclinação</button>
+            <button class="btn" id="x-tmp">Simular calor</button>
+            <button class="btn" id="x-umi">Simular umidade</button>
+            <button class="btn" id="x-wifi">Simular queda de Wi-Fi</button>
+          </div>
+          <div class="sm mu" id="toast" style="margin-top:8px"></div>
+        </details>
+      </div>
     </div>
-    <div class="sm m mu" id="w-status">Status STA: não verificado</div>
-  </div>
-  <div class="card"><h2>Resposta</h2><pre id="a-out">Clique em Testar.</pre><h3>Console de requisições</h3><pre id="a-log"></pre></div>
-</div></div>
+
+    <div class="card">
+      <div class="row">
+        <div>
+          <h2>Registro de eventos</h2>
+          <div class="sm mu">Histórico gravado no cartão com carimbo RTC · pedido <b id="t-ped" class="m"></b></div>
+        </div>
+        <div class="row">
+          <div id="filt" class="filt-bar" role="tablist" aria-label="Filtro de severidade"></div>
+          <button class="btn" id="b-csv">Exportar CSV</button>
+        </div>
+      </div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Data e hora</th>
+              <th>Evento</th>
+              <th>Valor</th>
+              <th>Nível</th>
+              <th>Armazenamento</th>
+            </tr>
+          </thead>
+          <tbody id="tb"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-relatorio" hidden style="max-width:780px;width:100%;margin:auto">
+    <div class="card" style="gap:16px">
+      <div class="row">
+        <div>
+          <div class="sm mu">Relatório de rastreabilidade</div>
+          <h2 style="font-size:22px;margin-top:2px">Pedido <span class="m" id="r-id"></span></h2>
+          <div class="sm mu">Embalagem reutilizável #CX-01 · <span id="r-sts"></span></div>
+        </div>
+        <div class="verdict" id="r-ver"></div>
+      </div>
+      <label class="sm mu">Selecionar pedido
+        <select id="r-sel"></select>
+      </label>
+      <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))" id="r-kpi"></div>
+      <div>
+        <h3>Conformidade</h3>
+        <div class="g" style="margin-top:8px" id="r-ck"></div>
+      </div>
+      <div class="row">
+        <h3>Linha do tempo</h3>
+        <button class="btn" id="b-csv2">Baixar log (.csv)</button>
+      </div>
+      <div class="tl" id="r-tl"></div>
+      <div class="sm mu">Registro das condições físicas e ambientais durante o transporte. Rota de consulta: <span class="m">/relatorio?id=...</span></div>
+    </div>
+  </section>
+
+  <section id="v-qrcode" hidden style="width:100%">
+    <div class="lab">
+      <div class="sm" style="font-weight:700;letter-spacing:.08em;text-transform:uppercase">SmartPack Rastreabilidade</div>
+      <h2 style="color:#181816;font-size:19px">Etiqueta de entrega</h2>
+      <div class="sm" style="color:#555">Escaneie com a câmera para consultar temperatura, umidade, inclinação e impactos desta entrega.</div>
+      <div id="qr" style="padding:10px;background:#fff;border:1px solid #181816;border-radius:6px"></div>
+      <div style="background:#f5f4f0;border:1px solid #dcd9cf;border-radius:6px;padding:10px 12px;width:100%" class="m">
+        <div class="sm" style="color:#64625a">PEDIDO VINCULADO</div>
+        <b id="qr-id" style="font-size:18px">PED-0001</b>
+        <div id="qr-url" class="sm" style="color:#181816;word-break:break-all;margin-top:4px"></div>
+      </div>
+      <button class="btn p" id="b-qr" style="width:100%">Simular leitura</button>
+    </div>
+  </section>
+
+  <section id="v-hardware" hidden style="display:grid;gap:16px">
+    <div class="card">
+      <h2>Mapa de conexões</h2>
+      <div class="sm mu">Barramento I²C: DS3231 (0x68) e MPU6050 (0x69, AD0 em 3V3). Sensor ambiental DHT11 no GPIO 4.</div>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Componente</th><th>Interface</th><th>Pinos</th><th>Endereço</th><th>Observação</th></tr></thead>
+          <tbody id="hw"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Limites operacionais</h2>
+      <div class="tw">
+        <table>
+          <thead><tr><th>Regra</th><th>Condição</th><th>Nível</th></tr></thead>
+          <tbody id="rl"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-api" hidden style="display:grid;gap:16px">
+    <div class="g2">
+      <div class="card">
+        <h2>Endpoints REST</h2>
+        <div class="sm mu">No modo simulado as respostas são geradas no navegador; no modo remoto as chamadas vão ao ESP32 (<span class="m">192.168.4.1</span>) ou ao servidor configurado.</div>
+        <div class="row" style="justify-content:flex-start">
+          <select id="a-mode" aria-label="Modo de conexão">
+            <option value="sim">Simulado (navegador)</option>
+            <option value="real">ESP32 / Servidor remoto</option>
+          </select>
+          <input id="a-base" class="m" value="http://192.168.4.1" size="26" aria-label="URL base da API">
+        </div>
+        <div id="a-eps" style="display:grid;gap:8px"></div>
+        <button class="btn" id="a-reset">Reiniciar dados</button>
+        <hr style="border:0;border-top:1px solid var(--bd);width:100%">
+        <h2>Provisionamento Wi-Fi do dispositivo</h2>
+        <div class="sm mu">Conectado à rede <span class="m">SmartPack-ESP32</span>, envie a rede Wi-Fi 2,4 GHz e a URL da API remota para o módulo salvar na memória.</div>
+        <div class="g" style="grid-template-columns:1fr 1fr">
+          <input id="w-ssid" placeholder="Nome do Wi-Fi (2,4 GHz)">
+          <input id="w-pass" type="password" placeholder="Senha do Wi-Fi">
+        </div>
+        <input id="w-api" class="m" placeholder="URL da API remota (ex.: https://smartpack-esp32.netlify.app)">
+        <div class="row" style="justify-content:flex-start">
+          <button class="btn p" id="w-save">Salvar e conectar</button>
+          <button class="btn" id="w-check">Verificar status</button>
+        </div>
+        <div class="sm m mu" id="w-status">Status STA: não verificado</div>
+      </div>
+      <div class="card">
+        <h2>Resposta</h2>
+        <pre id="a-out">Selecione um endpoint para testar.</pre>
+        <h3>Registro de requisições</h3>
+        <pre id="a-log">Nenhuma requisição registrada nesta sessão.</pre>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script type="module" src="js/app.js"></script>

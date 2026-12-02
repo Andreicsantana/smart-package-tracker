@@ -1,0 +1,8 @@
+[build]
+  publish = "frontend"
+  functions = "netlify/functions"
+
+[[redirects]]
+  from = "/relatorio"
+  to = "/index.html"
+  status = 200

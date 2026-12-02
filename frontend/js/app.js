@@ -9,28 +9,28 @@ const sim = { t: 24.6, u: 54, i: 3.2, a: 1, tT: 24.6, uT: 54, iT: 3, imp: 0, ts:
 const history = { t: [], u: [], i: [], a: [] };
 
 const SENS = [
-  { k: 't', n: 'Temperatura', un: '°C', chip: 'DHT11 · GPIO 4', lim: 'Alerta > 30 °C', lo: 15, hi: 40, thr: 30, d: 1, ok: 'Normal', bad: 'Acima do limite' },
-  { k: 'u', n: 'Umidade relativa', un: '%', chip: 'DHT11 · GPIO 4', lim: 'Alerta > 75 %', lo: 30, hi: 100, thr: 75, d: 1, ok: 'Normal', bad: 'Acima do limite' },
-  { k: 'i', n: 'Inclinação da caixa', un: '°', chip: 'MPU6050 · 0x69', lim: 'Alerta > 40° por 2 s', lo: 0, hi: 90, thr: 40, d: 1, ok: 'Estável', bad: 'Inclinada' },
-  { k: 'a', n: 'Aceleração resultante', un: 'g', chip: 'MPU6050 · I²C', lim: 'Impacto: |a − 1| > 1,2 g', lo: 0, hi: 4, thr: 2.2, d: 2, ok: 'Sem choque', bad: 'Impacto' }
+  { k: 't', n: 'Temperatura', un: '°C', chip: 'DHT11 · GPIO 4', lim: 'Limite > 30 °C', lo: 15, hi: 40, thr: 30, d: 1, ok: 'Normal', bad: 'Acima do limite', missing: 'Conectar DHT11 ao GPIO 4' },
+  { k: 'u', n: 'Umidade relativa', un: '%', chip: 'DHT11 · GPIO 4', lim: 'Limite > 75 %', lo: 30, hi: 100, thr: 75, d: 1, ok: 'Normal', bad: 'Acima do limite', missing: 'Conectar DHT11 ao GPIO 4' },
+  { k: 'i', n: 'Inclinação', un: '°', chip: 'MPU6050 · 0x69', lim: 'Limite > 40° por 2 s', lo: 0, hi: 90, thr: 40, d: 1, ok: 'Estável', bad: 'Inclinada', missing: 'Verificar barramento I2C' },
+  { k: 'a', n: 'Aceleração', un: 'g', chip: 'MPU6050 · 0x69', lim: 'Impacto: |a − 1| > 1,2 g', lo: 0, hi: 4, thr: 2.2, d: 2, ok: 'Sem choque', bad: 'Impacto', missing: 'Verificar barramento I2C' }
 ];
-const TABS = [['operador', '🖥 Operador'], ['relatorio', '📄 Relatório do cliente'], ['qrcode', '▦ Etiqueta QR'], ['hardware', '🔌 Hardware'], ['api', '⇄ API']];
+const TABS = [['operador', 'Operação'], ['relatorio', 'Relatório'], ['qrcode', 'Etiqueta QR'], ['hardware', 'Hardware'], ['api', 'Integração']];
 const HW = [
-  ['ESP32 DevKit V1', '—', '3V3 · lógica 3,3 V', '—', '30 pinos, USB-C, ESP-WROOM-32'],
-  ['MPU6050 (GY-521)', 'I²C', 'SDA 21 · SCL 22', '0x69', 'AD0 ligado ao 3V3 para evitar colisão com o DS3231 (0x68)'],
-  ['DHT11', 'Digital (1 fio)', 'DATA D4 (GPIO 4)', '—', 'Leitura a cada 2 s; próximo aos furos de respiro da caixa'],
-  ['RTC DS3231', 'I²C', 'SDA 21 · SCL 22', '0x68', 'Bateria de backup; timestamps sem internet/NTP'],
-  ['Leitor microSD', 'SPI', 'CS 5 · MOSI 23 · MISO 19 · SCK 18', '—', 'microSDHC 32 GB FAT32 · /pedidos/PED-0001.csv'],
-  ['LED de alerta', 'GPIO', 'GPIO 26', '—', 'Resistor limitador de 220 Ω'],
-  ['Buzzer', 'GPIO', 'GPIO 27', '—', 'Ligado direto ao GPIO 27 e GND'],
-  ['Alimentação', 'USB 5 V', 'Power bank', '—', 'Protoboard 400 pontos em gabinete ABS (Patola) dentro da caixa']
+  ['ESP32 DevKit V1', '—', '3V3 · lógica 3,3 V', '—', '30 pinos, USB-C'],
+  ['MPU6050 (GY-521)', 'I2C', 'SDA 21 · SCL 22', '0x69', 'AD0 ligado ao 3V3 para evitar colisão com DS3231'],
+  ['DHT11', 'Digital (1 fio)', 'DATA D4 (GPIO 4)', '—', 'Amostragem a cada 2 s'],
+  ['RTC DS3231', 'I2C', 'SDA 21 · SCL 22', '0x68', 'Bateria de backup para carimbo offline'],
+  ['Leitor microSD', 'SPI', 'CS 5 · MOSI 23 · MISO 19 · SCK 18', '—', 'microSDHC FAT32 · /pedidos/PED-0001.csv'],
+  ['LED de alerta', 'GPIO', 'GPIO 26', '—', 'Resistor limitador de 220 ohm'],
+  ['Buzzer', 'GPIO', 'GPIO 27', '—', 'Ligado ao GPIO 27 e GND'],
+  ['Alimentação', 'USB 5 V', 'Power bank / USB', '—', 'Módulo embarcado removível']
 ];
 const RL = [
-  ['Impacto', '|a − 1,0 g| > 1,2 g, com debounce de 500 ms', 'CRÍTICO'],
-  ['Inclinação', 'Pitch/roll acima de 40° por mais de 2 s contínuos', 'ALERTA'],
+  ['Impacto', '|a − 1,0 g| > 1,2 g com debounce de 500 ms', 'CRÍTICO'],
+  ['Inclinação', 'Pitch ou roll acima de 40° por mais de 2 s contínuos', 'ALERTA'],
   ['Temperatura', 'Transição para > 30 °C', 'ALERTA'],
   ['Umidade', 'Transição para > 75 %', 'ALERTA'],
-  ['Offline', 'Grava primeiro no microSD; painel mostra "Operando offline" e sincroniza ao reconectar', 'INFO']
+  ['Operação offline', 'Grava no cartão microSD e sincroniza ao reconectar', 'INFO']
 ];
 const EPS = [['GET', '/api/status'], ['POST', '/api/entrega/iniciar'], ['POST', '/api/entrega/finalizar'], ['GET', '/api/eventos?pedido='], ['GET', '/api/relatorio?id=']];
 
@@ -119,7 +119,7 @@ function startLocal(id) {
 function finishLocal() {
   const p = orders[state.ped];
   if (!p || !p.ativa) return;
-  addEvent('sis', 'Entrega finalizada', 'Relatório consolidado para o QR Code', 'INFO');
+  addEvent('sis', 'Entrega finalizada', 'Relatório consolidado para QR Code', 'INFO');
   p.ativa = false;
   p.t1 = Date.now();
   draw();
@@ -167,12 +167,12 @@ function simStep() {
 }
 
 const hold = (k, v, ms, back) => { sim[k] = v; clearTimeout(sim['_' + k]); sim['_' + k] = setTimeout(() => sim[k] = back, ms); };
-const needActive = () => { const p = orders[state.ped]; if (p && p.ativa) return true; toast('Inicie uma entrega primeiro.'); return false; };
+const needActive = () => { const p = orders[state.ped]; if (p && p.ativa) return true; toast('Inicie uma entrega para simular eventos.'); return false; };
 
 function toggleWifi() {
   state.wifi = !state.wifi;
   if (state.wifi && orders[state.ped]) orders[state.ped].ev.forEach(e => e.sync = true);
-  $('x-wifi').textContent = state.wifi ? '📴 Queda de Wi-Fi' : '📶 Reconectar Wi-Fi';
+  $('x-wifi').textContent = state.wifi ? 'Simular queda de Wi-Fi' : 'Reconectar Wi-Fi';
   draw();
 }
 
@@ -192,10 +192,10 @@ function beep() {
 }
 
 function spark(x) {
-  const d = history[x.k], w = 240, h = 48;
+  const d = history[x.k], w = 150, h = 42;
   const y = t => (h - 3 - (Math.min(Math.max(t, x.lo), x.hi) - x.lo) / (x.hi - x.lo) * (h - 6)).toFixed(1);
   const pts = d.map((t, i) => (w - (d.length - 1 - i) * w / (maxHistory - 1)).toFixed(1) + ',' + y(t)).join(' ');
-  $('sp-' + x.k).innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none"><line x1="0" x2="' + w + '" y1="' + y(x.thr) + '" y2="' + y(x.thr) + '" stroke="var(--cr)" stroke-dasharray="4 3" opacity=".6" vector-effect="non-scaling-stroke"/><polyline points="' + pts + '" fill="none" stroke="var(--ac)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+  $('sp-' + x.k).innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true"><line x1="0" x2="' + w + '" y1="' + y(x.thr) + '" y2="' + y(x.thr) + '" stroke="var(--cr)" stroke-dasharray="3 3" opacity=".55" vector-effect="non-scaling-stroke"/><polyline points="' + pts + '" fill="none" stroke="var(--tx)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
 }
 
 function render(st) {
@@ -203,9 +203,10 @@ function render(st) {
   SENS.forEach(x => {
     const val = v[x.k], b = $('b-' + x.k);
     if (val === null || val === undefined || Number.isNaN(val)) {
-      $('v-' + x.k).textContent = '--';
-      b.textContent = 'Sem sensor';
+      $('v-' + x.k).textContent = 'Indisponível';
+      b.textContent = x.missing;
       b.className = 'mu';
+      $('sp-' + x.k).innerHTML = '';
       return;
     }
     history[x.k].push(val);
@@ -214,7 +215,7 @@ function render(st) {
     spark(x);
     const bad = x.k === 'a' ? Math.abs(val - 1) > 1.2 : val > x.thr;
     b.textContent = bad ? x.bad : x.ok;
-    b.className = bad ? 'cr' : 'ok';
+    b.className = bad ? (x.k === 'a' ? 'cr' : 'wr') : 'ok';
   });
   if (p && p.ativa) {
     if (typeof v.t === 'number') p.max.t = Math.max(p.max.t, v.t);
@@ -223,29 +224,41 @@ function render(st) {
     if (typeof v.a === 'number') p.max.a = Math.max(p.max.a, v.a);
   }
   const at = !!st.entrega_ativa, wf = st.wifi_conectado;
-  $('s-dot').style.background = at ? 'var(--ok)' : 'var(--mu)';
-  $('s-ent').textContent = at ? 'Em andamento' : 'Finalizada / aguardando';
+  const alCount = p ? p.ev.filter(e => e.nivel !== 'INFO').length : 0;
+  const hState = $('h-state');
+  if (motivo) {
+    hState.textContent = 'Alerta agora · ' + motivo;
+    hState.className = 'state-title cr alert-active';
+  } else if (at) {
+    hState.textContent = alCount ? 'Em trânsito · ' + alCount + (alCount === 1 ? ' ocorrência' : ' ocorrências') : 'Em trânsito · íntegra';
+    hState.className = 'state-title ' + (alCount ? 'wr' : 'ok');
+  } else {
+    hState.textContent = 'Aguardando entrega';
+    hState.className = 'state-title';
+  }
+
+  $('s-ent').textContent = at ? 'Em andamento' : 'Encerrada';
   $('s-ent').className = at ? 'ok' : '';
-  $('s-wifi').textContent = wf ? 'Conectado' : 'Sem conexão — operando offline (apenas microSD)';
+  $('s-wifi').textContent = wf ? 'Conectado' : 'Offline · gravando no cartão';
   $('s-wifi').className = wf ? 'ok' : 'wr';
-  $('s-sd').textContent = st.sd_ok ? 'Gravando OK' : 'Sem cartão / RAM';
+  $('s-sd').textContent = st.sd_ok ? 'Gravando' : 'Sem cartão · RAM';
   $('s-sd').className = st.sd_ok ? 'ok' : 'wr';
   const dhtConnected = (st.dht_ok !== false && st.bme280_ok !== false) && typeof s.temperatura_c === 'number';
-  $('s-bme').textContent = dhtConnected ? 'OK' : 'Ausente';
+  $('s-bme').textContent = dhtConnected ? 'Ativo' : 'Ausente';
   $('s-bme').className = dhtConnected ? 'ok' : 'wr';
-  $('s-rtc').textContent = (st.rtc_timestamp || '').split(' ')[1] || '--';
+  $('s-rtc').textContent = (st.rtc_timestamp || '').split(' ')[1] || 'Sem relógio';
   const pend = p ? p.ev.filter(e => !e.sync).length : 0;
   $('s-pend').textContent = pend;
-  $('s-pend').className = pend ? 'wr' : '';
+  $('s-pend').className = 'm ' + (pend ? 'wr' : '');
   $('b-ini').disabled = at;
   $('b-fim').disabled = !at;
   led = st.atuadores.led;
   buz = st.atuadores.buzzer;
-  $('led').className = 'led' + (led ? ' on' : '');
-  $('bz').className = 'bz' + (buz ? ' on' : '');
+  $('led').className = 'ind' + (led ? ' led-on' : '');
+  $('bz').className = 'ind' + (buz ? ' bz-on' : '');
   $('led-s').textContent = 'GPIO 26: ' + (led ? 'HIGH' : 'LOW');
   $('bz-s').textContent = 'GPIO 27: ' + (buz ? 'HIGH' : 'LOW');
-  $('banner').innerHTML = motivo ? '<b class="cr">ALERTA ATIVO:</b> ' + escapeHtml(motivo) : 'Nenhuma regra violada no momento.';
+  $('banner').innerHTML = motivo ? '<b class="cr">Alerta ativo:</b> ' + escapeHtml(motivo) : 'Nenhuma regra violada no momento.';
   if (buz && !prevBuz) beep();
   prevBuz = buz;
 }
@@ -282,8 +295,8 @@ function draw() {
   $('s-file').textContent = '/pedidos/' + state.ped + '.csv';
   const list = (p ? p.ev : []).slice().reverse().filter(e => state.filt === 'TODOS' || e.nivel === state.filt || (state.filt === 'CRÍTICO' && e.nivel === 'CRITICO'));
   $('tb').innerHTML = list.length
-    ? list.map(e => '<tr><td class="m mu">' + e.id + '</td><td class="m">' + e.ts + '</td><td><b>' + escapeHtml(e.tipo) + '</b></td><td class="m">' + escapeHtml(e.valor) + '</td><td><span class="pill ' + levelClass(e.nivel) + '">' + e.nivel + '</span></td><td>' + (e.sync ? '<span class="ok">microSD + Web</span>' : '<b class="wr">Apenas microSD</b>') + '</td></tr>').join('')
-    : '<tr><td colspan="6" class="mu">Nenhum evento neste filtro.</td></tr>';
+    ? list.map(e => '<tr class="' + levelClass(e.nivel) + '"><td class="m mu">' + e.id + '</td><td class="m">' + e.ts + '</td><td><b>' + escapeHtml(e.tipo) + '</b></td><td class="m">' + escapeHtml(e.valor) + '</td><td><span class="sev-text ' + levelClass(e.nivel) + '">' + e.nivel + '</span></td><td>' + (e.sync ? '<span class="ok">microSD + Web</span>' : '<b class="wr">Apenas microSD</b>') + '</td></tr>').join('')
+    : '<tr><td colspan="6" class="mu">Nenhum evento neste filtro. Altere o filtro acima ou inicie uma entrega para registrar leituras.</td></tr>';
   document.querySelectorAll('#filt button').forEach(b => b.classList.toggle('on', b.dataset.f === state.filt));
   const ids = Object.keys(orders);
   $('r-sel').innerHTML = ids.map(i => '<option' + (i === state.rep ? ' selected' : '') + '>' + escapeHtml(i) + '</option>').join('');
@@ -291,19 +304,19 @@ function draw() {
   if (r) {
     const al = r.ev.filter(e => e.nivel !== 'INFO');
     const cr = al.filter(e => levelClass(e.nivel) === 'cr').length;
-    const f = (v, u, d) => v ? v.toFixed(d) + ' ' + u : '—';
+    const f = (v, u, d) => v ? v.toFixed(d) + ' ' + u : 'Sem registro';
     $('r-id').textContent = r.id;
-    $('r-sts').textContent = r.ativa ? 'Entrega em andamento' : 'Entrega finalizada';
+    $('r-sts').textContent = r.ativa ? 'Em trânsito' : 'Encerrada';
     const vr = $('r-ver');
-    vr.className = 'pill ' + (cr ? 'cr' : al.length ? 'wr' : 'ok');
-    vr.textContent = cr ? '✕ Ocorrências críticas registradas' : al.length ? '⚠ ' + al.length + ' ocorrência(s) registrada(s)' : '✓ Transporte dentro dos padrões';
+    vr.className = 'verdict ' + (cr ? 'cr' : al.length ? 'wr' : 'ok');
+    vr.textContent = cr ? 'Ocorrências críticas registradas' : al.length ? al.length + ' ocorrência(s) registrada(s)' : 'Transporte dentro dos padrões';
     $('r-kpi').innerHTML = [['Duração', formatDuration(r)], ['Eventos', r.ev.length], ['Alertas', al.length], ['Temp. máx.', f(r.max.t, '°C', 1)], ['Umid. máx.', f(r.max.u, '%', 1)], ['Pico de impacto', f(r.max.a, 'g', 2)], ['Inclinação máx.', f(r.max.i, '°', 0)]].map(k => '<div class="kpi"><span class="sm mu">' + k[0] + '</span><b>' + k[1] + '</b></div>').join('');
-    $('r-ck').innerHTML = [['imp', 'Impacto (|a−1| ≤ 1,2 g)'], ['inc', 'Inclinação (≤ 40° ou < 2 s)'], ['temp', 'Temperatura (≤ 30 °C)'], ['umid', 'Umidade (≤ 75 %)']].map(c => {
+    $('r-ck').innerHTML = [['imp', 'Impacto (|a−1| <= 1,2 g)'], ['inc', 'Inclinação (<= 40° ou < 2 s)'], ['temp', 'Temperatura (<= 30 °C)'], ['umid', 'Umidade (<= 75 %)']].map(c => {
       const n = r.ev.filter(e => e.cat === c[0]).length;
-      return '<div class="kpi" style="text-align:left"><span class="sm mu">' + c[1] + '</span><b class="' + (n ? 'cr' : 'ok') + '" style="font-size:15px">' + (n ? '✕ ' + n + ' ocorrência(s)' : '✓ Conforme') + '</b></div>';
+      return '<div class="kpi"><span class="sm mu">' + c[1] + '</span><b class="' + (n ? 'cr' : 'ok') + '" style="font-size:14px">' + (n ? n + ' ocorrência(s)' : 'Conforme') + '</b></div>';
     }).join('');
     $('r-tl').innerHTML = r.ev.map(e => {
-      const c = levelClass(e.nivel) === 'cr' ? 'var(--cr)' : e.nivel === 'ALERTA' ? 'var(--wr)' : 'var(--ac)';
+      const c = levelClass(e.nivel) === 'cr' ? 'var(--cr)' : e.nivel === 'ALERTA' ? 'var(--wr)' : 'var(--tx)';
       return '<div><i style="background:' + c + '"></i><div class="row"><b>' + escapeHtml(e.tipo) + '</b><span class="sm m mu">' + e.ts + '</span></div><div class="sm mu">Leitura: <b style="color:var(--tx)">' + escapeHtml(e.valor) + '</b> · Nível: ' + e.nivel + '</div></div>';
     }).join('');
   }
@@ -369,11 +382,11 @@ async function loadRemoteReport(id) {
 
 $('nav').innerHTML = TABS.map(t => '<button id="t-' + t[0] + '">' + t[1] + '</button>').join('');
 TABS.forEach(t => $('t-' + t[0]).onclick = () => go(t[0]));
-$('sens').innerHTML = SENS.map(x => '<div class="card"><div class="row"><b class="sm mu" style="text-transform:uppercase">' + x.n + '</b><span class="chip sm m">' + x.chip + '</span></div><div class="big"><span id="v-' + x.k + '">--</span><small>' + x.un + '</small></div><div class="sp" id="sp-' + x.k + '"></div><div class="row sm"><span class="mu">' + x.lim + '</span><b id="b-' + x.k + '" class="ok"></b></div></div>').join('');
-$('filt').innerHTML = ['TODOS', 'CRÍTICO', 'ALERTA', 'INFO'].map(f => '<button class="btn" data-f="' + f + '">' + f + '</button>').join('');
+$('sens').innerHTML = SENS.map(x => '<div class="sr"><div class="sl"><div class="sr-top"><span class="sr-name">' + x.n + '</span><span class="sr-chip">' + x.chip + '</span></div><div class="sr-val"><span id="v-' + x.k + '">—</span><small>' + x.un + '</small></div><div class="sr-meta"><span class="mu">' + x.lim + '</span><b id="b-' + x.k + '" class="ok"></b></div></div><div class="sp" id="sp-' + x.k + '"></div></div>').join('');
+$('filt').innerHTML = ['TODOS', 'CRÍTICO', 'ALERTA', 'INFO'].map(f => '<button class="filt-btn" role="tab" data-f="' + f + '">' + f + '</button>').join('');
 document.querySelectorAll('#filt button').forEach(b => b.onclick = () => { state.filt = b.dataset.f; draw(); });
 $('hw').innerHTML = HW.map(r => '<tr>' + r.map((c, i) => '<td' + (i === 2 || i === 3 ? ' class="m"' : '') + '>' + c + '</td>').join('') + '</tr>').join('');
-$('rl').innerHTML = RL.map(r => '<tr><td><b>' + r[0] + '</b></td><td>' + r[1] + '</td><td><span class="pill ' + levelClass(r[2]) + '">' + r[2] + '</span></td></tr>').join('');
+$('rl').innerHTML = RL.map(r => '<tr class="' + levelClass(r[2]) + '"><td><b>' + r[0] + '</b></td><td>' + r[1] + '</td><td><span class="sev-text ' + levelClass(r[2]) + '">' + r[2] + '</span></td></tr>').join('');
 $('a-eps').innerHTML = EPS.map((e, i) => '<div class="row"><span class="m sm"><b>' + e[0] + '</b> ' + e[1] + '</span><button class="btn" data-i="' + i + '">Testar</button></div>').join('');
 document.querySelectorAll('#a-eps button').forEach(b => b.onclick = async () => {
   const e = EPS[b.dataset.i];
@@ -389,7 +402,7 @@ $('b-rel').onclick = () => go('relatorio');
 $('b-csv').onclick = exportCsv;
 $('b-csv2').onclick = exportCsv;
 $('b-qr').onclick = () => go('relatorio');
-$('b-som').onclick = () => { state.sound = !state.sound; $('b-som').textContent = state.sound ? '🔊 Áudio ON' : '🔇 Mudo'; };
+$('b-som').onclick = () => { state.sound = !state.sound; $('b-som').textContent = state.sound ? 'Áudio ativo' : 'Áudio mudo'; };
 $('x-imp').onclick = () => needActive() && (sim.imp = rnd(2.4, 3.6));
 $('x-inc').onclick = () => needActive() && hold('iT', rnd(48, 75), 3500, 3);
 $('x-tmp').onclick = () => needActive() && hold('tT', rnd(32, 35), 9000, 24.6);
@@ -427,7 +440,6 @@ $('theme').onclick = () => {
   const d = document.documentElement;
   const dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches;
   d.dataset.theme = dark ? 'light' : 'dark';
-  $('theme').textContent = dark ? '☾' : '☀';
 };
 addEventListener('hashchange', () => go(location.hash.slice(1)));
 

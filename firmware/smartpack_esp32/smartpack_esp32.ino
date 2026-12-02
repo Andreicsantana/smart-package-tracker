@@ -23,14 +23,14 @@ const int ledPin = 26;
 const int buzzerPin = 27;
 const int dhtPin = 4;
 
-const float impactThresholdG = 1.2f;
-const unsigned long impactDebounceMs = 500;
+const float impactThresholdG = 0.55f;
+const unsigned long impactDebounceMs = 350;
 const float tiltThresholdDeg = 40.0f;
 const unsigned long tiltDurationMs = 2000;
 const float tempThresholdC = 30.0f;
 const float humThresholdPct = 75.0f;
 const unsigned long alarmDurationMs = 2500;
-const unsigned long sampleIntervalMs = 200;
+const unsigned long sampleIntervalMs = 20;
 const unsigned long dhtIntervalMs = 2000;
 
 struct EventRecord {
@@ -52,7 +52,7 @@ Preferences prefs;
 
 String staSsid = "";
 String staPass = "";
-String remoteApiUrl = "";
+String remoteApiUrl = "https://smartpack-esp32.netlify.app";
 unsigned long lastTelemetryMs = 0;
 const unsigned long telemetryIntervalMs = 2000;
 
@@ -158,6 +158,7 @@ void initSensors() {
 
   if (mpuOk) {
     writeReg8(mpuAddr, 0x6B, 0x00);
+    writeReg8(mpuAddr, 0x1C, 0x10);
   }
 
   if (probeI2c(0x68) && (!mpuOk || mpuAddr != 0x68)) {
@@ -263,9 +264,9 @@ void readMpu6050() {
   int16_t rawY = (Wire.read() << 8) | Wire.read();
   int16_t rawZ = (Wire.read() << 8) | Wire.read();
 
-  float ax = rawX / 16384.0f;
-  float ay = rawY / 16384.0f;
-  float az = rawZ / 16384.0f;
+  float ax = rawX / 4096.0f;
+  float ay = rawY / 4096.0f;
+  float az = rawZ / 4096.0f;
 
   currentAccelG = sqrtf(ax * ax + ay * ay + az * az);
   float pitch = fabsf(atan2f(ax, sqrtf(ay * ay + az * az)) * 180.0f / PI);
@@ -422,7 +423,7 @@ bool postJsonRemote(const String& path, const String& payload) {
   if (WiFi.status() != WL_CONNECTED || remoteApiUrl.length() == 0) return false;
   String fullUrl = remoteApiUrl + path;
   HTTPClient http;
-  http.setTimeout(1500);
+  http.setTimeout(900);
   if (fullUrl.startsWith("https://")) {
     WiFiClientSecure client;
     client.setInsecure();
@@ -469,6 +470,23 @@ void handleWifiGet() {
   json += "\"sta_conectado\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
   json += "\"sta_ip\":\"" + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("")) + "\"";
   json += "}";
+  sendJson(200, json);
+}
+
+void handleWifiScan() {
+  int count = WiFi.scanNetworks();
+  String json = "[";
+  bool first = true;
+  for (int i = 0; i < count; i++) {
+    String name = WiFi.SSID(i);
+    if (name.length() == 0) continue;
+    name.replace("\"", "");
+    if (!first) json += ",";
+    first = false;
+    json += "{\"ssid\":\"" + name + "\",\"rssi\":" + String(WiFi.RSSI(i)) + ",\"open\":" + String(WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "true" : "false") + "}";
+  }
+  json += "]";
+  WiFi.scanDelete();
   sendJson(200, json);
 }
 
@@ -532,7 +550,7 @@ void handleReportJson() {
   sendJson(200, json);
 }
 
-const char setupPageHtml[] PROGMEM = R"rawliteral(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartPack ESP32 Setup</title><style>body{font-family:system-ui,sans-serif;background:#0a0f1e;color:#e7eaf3;margin:0;padding:16px}main{max-width:460px;margin:auto;display:grid;gap:12px}.card{background:#121a2e;border:1px solid #25304a;border-radius:14px;padding:16px;display:grid;gap:10px}input,button{padding:10px;border-radius:8px;border:1px solid #25304a;background:#0d1426;color:#e7eaf3;font:inherit}button{background:#4f46e5;border-color:#4f46e5;font-weight:700;cursor:pointer}.m{font-family:monospace;font-size:13px;color:#98a2b8}</style></head><body><main><div class="card"><h2 style="margin:0">SmartPack ESP32 — Config</h2><div class="m" id="st">Carregando...</div><input id="ssid" placeholder="Wi-Fi 2.4 GHz (SSID)"><input id="pass" type="password" placeholder="Senha do Wi-Fi"><input id="api" placeholder="URL da API (ex: https://sua-api.up.railway.app)"><button onclick="save()">Salvar e Conectar</button><div class="m" id="msg"></div></div><div class="card"><h3 style="margin:0">Entrega atual</h3><input id="ped" value="PED-0001"><div style="display:flex;gap:8px"><button onclick="cmd('iniciar')" style="flex:1;background:#059669;border-color:#059669">Iniciar</button><button onclick="cmd('finalizar')" style="flex:1;background:#dc2626;border-color:#dc2626">Finalizar</button></div><div class="m" id="sens"></div></div></main><script>async function load(){try{const w=await (await fetch('/api/wifi')).json();if(w.ssid)ssid.value=w.ssid;if(w.api_url)api.value=w.api_url;st.textContent=w.sta_conectado?'Conectado: '+w.ssid+' ('+w.sta_ip+')':'Desconectado'+(w.ssid?' ('+w.ssid+')':'');const s=await (await fetch('/api/status')).json();sens.textContent='Pedido: '+s.pedido_id+' | Ativa: '+s.entrega_ativa+' | Temp: '+s.sensores.temperatura_c+' C | Umid: '+s.sensores.umidade_pct+' % | Incl: '+s.sensores.inclinacao_graus+' deg | Accel: '+s.sensores.aceleracao_g+' g';}catch(e){st.textContent='Erro ao ler ESP32';}}async function save(){msg.textContent='Salvando...';const r=await (await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid.value,password:pass.value,api_url:api.value})})).json();msg.textContent=r.ok?'Salvo! Conectando...':'Erro';setTimeout(load,2500);}async function cmd(a){await fetch('/api/entrega/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pedido_id:ped.value})});load();}load();setInterval(load,2000);</script></body></html>)rawliteral";
+const char setupPageHtml[] PROGMEM = R"rawliteral(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartPack ESP32 Setup</title><style>body{font-family:system-ui,sans-serif;background:#0a0f1e;color:#e7eaf3;margin:0;padding:16px}main{max-width:460px;margin:auto;display:grid;gap:12px}.card{background:#121a2e;border:1px solid #25304a;border-radius:14px;padding:16px;display:grid;gap:10px}input,select,button{padding:10px;border-radius:8px;border:1px solid #25304a;background:#0d1426;color:#e7eaf3;font:inherit}button{background:#4f46e5;border-color:#4f46e5;font-weight:700;cursor:pointer}.m{font-family:monospace;font-size:13px;color:#98a2b8}</style></head><body><main><div class="card"><h2 style="margin:0">SmartPack ESP32 — Config</h2><div class="m" id="st">Carregando...</div><div style="display:flex;gap:8px"><select id="nets" style="flex:1" onchange="if(this.value)ssid.value=this.value"><option value="">Selecionar rede Wi-Fi...</option></select><button type="button" onclick="scan()">Buscar</button></div><input id="ssid" placeholder="Wi-Fi 2.4 GHz (SSID)"><input id="pass" type="password" placeholder="Senha do Wi-Fi"><input id="api" placeholder="URL da API (ex: https://sua-api.up.railway.app)"><button onclick="save()">Salvar e Conectar</button><div class="m" id="msg"></div></div><div class="card"><h3 style="margin:0">Entrega atual</h3><input id="ped" value="PED-0001"><div style="display:flex;gap:8px"><button onclick="cmd('iniciar')" style="flex:1;background:#059669;border-color:#059669">Iniciar</button><button onclick="cmd('finalizar')" style="flex:1;background:#dc2626;border-color:#dc2626">Finalizar</button></div><div class="m" id="sens"></div></div></main><script>async function scan(){nets.innerHTML='<option value="">Buscando redes...</option>';try{const list=await (await fetch('/api/wifi/scan')).json();const seen=new Set();nets.innerHTML='<option value="">Selecionar rede Wi-Fi...</option>';list.sort((a,b)=>b.rssi-a.rssi).forEach(n=>{if(seen.has(n.ssid))return;seen.add(n.ssid);const o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+' ('+n.rssi+' dBm)'+(n.open?' [Aberta]':'');nets.appendChild(o);});}catch(e){nets.innerHTML='<option value="">Erro ao buscar</option>';}}async function load(){try{const w=await (await fetch('/api/wifi')).json();if(w.ssid&&!ssid.value)ssid.value=w.ssid;if(w.api_url&&!api.value)api.value=w.api_url;st.textContent=w.sta_conectado?'Conectado: '+w.ssid+' ('+w.sta_ip+')':'Desconectado'+(w.ssid?' ('+w.ssid+')':'');const s=await (await fetch('/api/status')).json();sens.textContent='Pedido: '+s.pedido_id+' | Ativa: '+s.entrega_ativa+' | Temp: '+s.sensores.temperatura_c+' C | Umid: '+s.sensores.umidade_pct+' % | Incl: '+s.sensores.inclinacao_graus+' deg | Accel: '+s.sensores.aceleracao_g+' g';}catch(e){st.textContent='Erro ao ler ESP32';}}async function save(){msg.textContent='Salvando...';const r=await (await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid.value,password:pass.value,api_url:api.value})})).json();msg.textContent=r.ok?'Salvo! Conectando...':'Erro';setTimeout(load,2500);}async function cmd(a){await fetch('/api/entrega/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pedido_id:ped.value})});load();}load();scan();setInterval(load,2000);</script></body></html>)rawliteral";
 
 void handleRoot() {
   if (fsOk && LittleFS.exists("/index.html")) {
@@ -578,7 +596,7 @@ void setup() {
   prefs.begin("smartpack", false);
   staSsid = prefs.getString("ssid", "");
   staPass = prefs.getString("pass", "");
-  remoteApiUrl = prefs.getString("apiUrl", "");
+  remoteApiUrl = prefs.getString("apiUrl", "https://smartpack-esp32.netlify.app");
 
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(apSsid, apPass);
@@ -590,6 +608,7 @@ void setup() {
   server.on("/relatorio", HTTP_GET, handleRoot);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/wifi", HTTP_GET, handleWifiGet);
+  server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.on("/api/wifi", HTTP_POST, handleWifiPost);
   server.on("/api/wifi", HTTP_OPTIONS, handleOptions);
   server.on("/api/entrega/iniciar", HTTP_POST, handleStart);
@@ -646,6 +665,7 @@ void loop() {
   if (mpuOk && fabsf(currentAccelG - 1.0f) > impactThresholdG && (now - lastImpactMs) > impactDebounceMs) {
     lastImpactMs = now;
     recordEvent("Impacto detectado", String(currentAccelG, 2) + " g", "CRITICO");
+    syncEventsToRemote();
   }
 
   if (mpuOk && currentTiltDeg > tiltThresholdDeg) {
