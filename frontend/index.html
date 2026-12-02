@@ -37,8 +37,7 @@
         <label class="sm mu">Pedido
           <input id="in-ped" class="m" value="PED-0001" size="12" maxlength="20">
         </label>
-        <button class="btn p" id="b-ini">Iniciar entrega</button>
-        <button class="btn r" id="b-fim">Finalizar entrega</button>
+        <button class="btn p" id="b-search">Consultar pedido</button>
         <button class="btn" id="b-rel">Ver relatório</button>
       </div>
     </div>
@@ -164,65 +163,6 @@
         <div id="qr-url" class="sm" style="color:#181816;word-break:break-all;margin-top:4px"></div>
       </div>
       <button class="btn p" id="b-qr" style="width:100%">Simular leitura</button>
-    </div>
-  </section>
-
-  <section id="v-hardware" hidden style="display:grid;gap:16px">
-    <div class="card">
-      <h2>Mapa de conexões</h2>
-      <div class="sm mu">Barramento I²C: DS3231 (0x68) e MPU6050 (0x69, AD0 em 3V3). Sensor ambiental DHT11 no GPIO 4.</div>
-      <div class="tw">
-        <table>
-          <thead><tr><th>Componente</th><th>Interface</th><th>Pinos</th><th>Endereço</th><th>Observação</th></tr></thead>
-          <tbody id="hw"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="card">
-      <h2>Limites operacionais</h2>
-      <div class="tw">
-        <table>
-          <thead><tr><th>Regra</th><th>Condição</th><th>Nível</th></tr></thead>
-          <tbody id="rl"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section id="v-api" hidden style="display:grid;gap:16px">
-    <div class="g2">
-      <div class="card">
-        <h2>Endpoints REST</h2>
-        <div class="sm mu">No modo simulado as respostas são geradas no navegador; no modo remoto as chamadas vão ao ESP32 (<span class="m">192.168.4.1</span>) ou ao servidor configurado.</div>
-        <div class="row" style="justify-content:flex-start">
-          <select id="a-mode" aria-label="Modo de conexão">
-            <option value="sim">Simulado (navegador)</option>
-            <option value="real">ESP32 / Servidor remoto</option>
-          </select>
-          <input id="a-base" class="m" value="http://192.168.4.1" size="26" aria-label="URL base da API">
-        </div>
-        <div id="a-eps" style="display:grid;gap:8px"></div>
-        <button class="btn" id="a-reset">Reiniciar dados</button>
-        <hr style="border:0;border-top:1px solid var(--bd);width:100%">
-        <h2>Provisionamento Wi-Fi do dispositivo</h2>
-        <div class="sm mu">Conectado à rede <span class="m">SmartPack-ESP32</span>, envie a rede Wi-Fi 2,4 GHz e a URL da API remota para o módulo salvar na memória.</div>
-        <div class="g" style="grid-template-columns:1fr 1fr">
-          <input id="w-ssid" placeholder="Nome do Wi-Fi (2,4 GHz)">
-          <input id="w-pass" type="password" placeholder="Senha do Wi-Fi">
-        </div>
-        <input id="w-api" class="m" placeholder="URL da API remota (ex.: https://smartpack-esp32.netlify.app)">
-        <div class="row" style="justify-content:flex-start">
-          <button class="btn p" id="w-save">Salvar e conectar</button>
-          <button class="btn" id="w-check">Verificar status</button>
-        </div>
-        <div class="sm m mu" id="w-status">Status STA: não verificado</div>
-      </div>
-      <div class="card">
-        <h2>Resposta</h2>
-        <pre id="a-out">Selecione um endpoint para testar.</pre>
-        <h3>Registro de requisições</h3>
-        <pre id="a-log">Nenhuma requisição registrada nesta sessão.</pre>
-      </div>
     </div>
   </section>
 </main>

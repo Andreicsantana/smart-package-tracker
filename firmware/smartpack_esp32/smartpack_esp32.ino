@@ -334,7 +334,19 @@ void recordEvent(const String& type, const String& value, const String& level) {
   Serial.printf("[%s] %s | %s (%s)\n", ev.timestamp.c_str(), level.c_str(), type.c_str(), value.c_str());
 }
 
+void finishDelivery() {
+  if (!deliveryActive) return;
+  recordEvent("Entrega finalizada", "Relatorio consolidado para QR Code", "INFO");
+  deliveryActive = false;
+}
+
 void startDelivery(const String& orderId) {
+  if (deliveryActive) {
+    finishDelivery();
+    syncEventsToRemote();
+    sendTelemetryToRemote();
+    postJsonRemote("/api/entrega/finalizar", "{\"pedido_id\":\"" + currentOrderId + "\"}");
+  }
   currentOrderId = cleanOrderId(orderId);
   eventCount = 0;
   deliveryActive = true;
@@ -349,12 +361,6 @@ void startDelivery(const String& orderId) {
   tempTriggered = false;
   humTriggered = false;
   recordEvent("Monitoramento iniciado", "/pedidos/" + currentOrderId + ".csv criado", "INFO");
-}
-
-void finishDelivery() {
-  if (!deliveryActive) return;
-  recordEvent("Entrega finalizada", "Relatorio consolidado para o QR Code", "INFO");
-  deliveryActive = false;
 }
 
 String extractJsonField(const String& body, const String& key) {
@@ -530,11 +536,17 @@ void handleStart() {
   }
   startDelivery(orderId);
   sendJson(200, "{\"ok\":true,\"pedido_id\":\"" + currentOrderId + "\",\"arquivo\":\"/pedidos/" + currentOrderId + ".csv\"}");
+  postJsonRemote("/api/entrega/iniciar", "{\"pedido_id\":\"" + currentOrderId + "\"}");
+  sendTelemetryToRemote();
+  syncEventsToRemote();
 }
 
 void handleFinish() {
   finishDelivery();
   sendJson(200, "{\"ok\":true,\"pedido_id\":\"" + currentOrderId + "\"}");
+  syncEventsToRemote();
+  sendTelemetryToRemote();
+  postJsonRemote("/api/entrega/finalizar", "{\"pedido_id\":\"" + currentOrderId + "\"}");
 }
 
 void handleEvents() {
@@ -557,7 +569,7 @@ void handleReportJson() {
   sendJson(200, json);
 }
 
-const char setupPageHtml[] PROGMEM = R"rawliteral(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SmartPack ESP32 Setup</title><style>body{font-family:system-ui,sans-serif;background:#0a0f1e;color:#e7eaf3;margin:0;padding:16px}main{max-width:460px;margin:auto;display:grid;gap:12px}.card{background:#121a2e;border:1px solid #25304a;border-radius:14px;padding:16px;display:grid;gap:10px}input,select,button{padding:10px;border-radius:8px;border:1px solid #25304a;background:#0d1426;color:#e7eaf3;font:inherit}button{background:#4f46e5;border-color:#4f46e5;font-weight:700;cursor:pointer}.m{font-family:monospace;font-size:13px;color:#98a2b8}</style></head><body><main><div class="card"><h2 style="margin:0">SmartPack ESP32 — Config</h2><div class="m" id="st">Carregando...</div><div style="display:flex;gap:8px"><select id="nets" style="flex:1" onchange="if(this.value)ssid.value=this.value"><option value="">Selecionar rede Wi-Fi...</option></select><button type="button" onclick="scan()">Buscar</button></div><input id="ssid" placeholder="Wi-Fi 2.4 GHz (SSID)"><input id="pass" type="password" placeholder="Senha do Wi-Fi"><input id="api" placeholder="URL da API (ex: https://sua-api.up.railway.app)"><button onclick="save()">Salvar e Conectar</button><div class="m" id="msg"></div></div><div class="card"><h3 style="margin:0">Entrega atual</h3><input id="ped" value="PED-0001"><div style="display:flex;gap:8px"><button onclick="cmd('iniciar')" style="flex:1;background:#059669;border-color:#059669">Iniciar</button><button onclick="cmd('finalizar')" style="flex:1;background:#dc2626;border-color:#dc2626">Finalizar</button></div><div class="m" id="sens"></div></div></main><script>async function scan(){nets.innerHTML='<option value="">Buscando redes...</option>';try{const list=await (await fetch('/api/wifi/scan')).json();const seen=new Set();nets.innerHTML='<option value="">Selecionar rede Wi-Fi...</option>';list.sort((a,b)=>b.rssi-a.rssi).forEach(n=>{if(seen.has(n.ssid))return;seen.add(n.ssid);const o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+' ('+n.rssi+' dBm)'+(n.open?' [Aberta]':'');nets.appendChild(o);});}catch(e){nets.innerHTML='<option value="">Erro ao buscar</option>';}}async function load(){try{const w=await (await fetch('/api/wifi')).json();if(w.ssid&&!ssid.value)ssid.value=w.ssid;if(w.api_url&&!api.value)api.value=w.api_url;st.textContent=w.sta_conectado?'Conectado: '+w.ssid+' ('+w.sta_ip+')':'Desconectado'+(w.ssid?' ('+w.ssid+')':'');const s=await (await fetch('/api/status')).json();sens.textContent='Pedido: '+s.pedido_id+' | Ativa: '+s.entrega_ativa+' | Temp: '+s.sensores.temperatura_c+' C | Umid: '+s.sensores.umidade_pct+' % | Incl: '+s.sensores.inclinacao_graus+' deg | Accel: '+s.sensores.aceleracao_g+' g';}catch(e){st.textContent='Erro ao ler ESP32';}}async function save(){msg.textContent='Salvando...';const r=await (await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid.value,password:pass.value,api_url:api.value})})).json();msg.textContent=r.ok?'Salvo! Conectando...':'Erro';setTimeout(load,2500);}async function cmd(a){await fetch('/api/entrega/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pedido_id:ped.value})});load();}load();scan();setInterval(load,2000);</script></body></html>)rawliteral";
+const char setupPageHtml[] PROGMEM = R"rawliteral(<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>SmartPack — Dispositivo</title><style>:root{color-scheme:light dark;--bg:#f5f4f0;--cd:#fff;--sf:#ebe9e2;--tx:#181816;--mu:#64625a;--bd:#dcd9cf;--ok:#15803d;--wr:#b45309;--cr:#b91c1c;--rd:6px}@media(prefers-color-scheme:dark){:root{--bg:#111110;--cd:#181816;--sf:#20201d;--tx:#ecebe6;--mu:#a19f96;--bd:#2e2d29;--ok:#4ade80;--wr:#fbbf24;--cr:#f87171}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}main{max-width:480px;margin:auto;display:grid;gap:14px}.card{background:var(--cd);border:1px solid var(--bd);border-radius:var(--rd);padding:16px;display:grid;gap:10px}h1{font-size:16px;margin:0}h2{font-size:14px;margin:0;text-transform:uppercase;letter-spacing:.04em;color:var(--mu)}.row{display:flex;gap:8px;align-items:center}input,select,button{min-height:42px;padding:8px 11px;border-radius:var(--rd);border:1px solid var(--bd);background:var(--sf);color:var(--tx);font:inherit}button{font-weight:600;cursor:pointer}button:disabled{opacity:.4;cursor:not-allowed}.btn-p{background:var(--tx);border-color:var(--tx);color:var(--cd)}.btn-r{background:var(--cd);border-color:var(--cr);color:var(--cr)}.m{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}.mu{color:var(--mu)}.ok{color:var(--ok)}.wr{color:var(--wr)}</style></head><body><main><div class="card"><div><h1>SmartPack — Configuracao do dispositivo</h1><div class="m mu" id="st">Carregando...</div></div><div class="row"><select id="nets" style="flex:1" onchange="if(this.value)ssid.value=this.value"><option value="">Selecionar rede Wi-Fi...</option></select><button type="button" onclick="scan()">Buscar</button></div><input id="ssid" placeholder="Wi-Fi 2,4 GHz (SSID)"><input id="pass" type="password" placeholder="Senha do Wi-Fi"><input id="api" class="m" placeholder="URL da API remota"><button class="btn-p" onclick="save()">Salvar e conectar</button><div class="m mu" id="msg"></div></div><div class="card"><h2>Controle de entrega</h2><div class="m" id="ent-st">—</div><input id="ped" class="m" value="PED-0001" maxlength="20" placeholder="ID do pedido"><div class="row"><button class="btn-p" id="b-ini" onclick="cmd('iniciar')" style="flex:1">Iniciar entrega</button><button class="btn-r" id="b-fim" onclick="cmd('finalizar')" style="flex:1">Finalizar entrega</button></div><div class="m mu" id="ent-msg"></div><div class="m mu" id="sens"></div></div></main><script>async function scan(){nets.innerHTML='<option value="">Buscando redes...</option>';try{const list=await(await fetch('/api/wifi/scan')).json();const seen=new Set();nets.innerHTML='<option value="">Selecionar rede Wi-Fi...</option>';list.sort((a,b)=>b.rssi-a.rssi).forEach(n=>{if(seen.has(n.ssid))return;seen.add(n.ssid);const o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+' ('+n.rssi+' dBm)'+(n.open?' [Aberta]':'');nets.appendChild(o);});}catch(e){nets.innerHTML='<option value="">Erro ao buscar</option>';}}async function load(){try{const w=await(await fetch('/api/wifi')).json();if(w.ssid&&!ssid.value)ssid.value=w.ssid;if(w.api_url&&!api.value)api.value=w.api_url;st.textContent=w.sta_conectado?'Conectado: '+w.ssid+' ('+w.sta_ip+')':'Desconectado'+(w.ssid?' ('+w.ssid+')':'');st.className='m '+(w.sta_conectado?'ok':'wr');const s=await(await fetch('/api/status')).json();document.getElementById('ent-st').textContent=(s.entrega_ativa?'Em transito · ':'Encerrada · ')+s.pedido_id;document.getElementById('ent-st').className='m '+(s.entrega_ativa?'ok':'mu');document.getElementById('b-fim').disabled=!s.entrega_ativa;sens.textContent='Temp: '+(s.sensores.temperatura_c??'--')+' C | Umid: '+(s.sensores.umidade_pct??'--')+' % | Incl: '+s.sensores.inclinacao_graus+' deg | Accel: '+s.sensores.aceleracao_g+' g';}catch(e){st.textContent='Sem comunicacao com o dispositivo';}}async function save(){msg.textContent='Salvando...';const r=await(await fetch('/api/wifi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:ssid.value,password:pass.value,api_url:api.value})})).json();msg.textContent=r.ok?'Salvo. Conectando...':'Erro ao salvar';setTimeout(load,2500);}async function cmd(a){const em=document.getElementById('ent-msg');em.textContent=a==='iniciar'?'Iniciando pedido...':'Finalizando entrega...';try{const r=await(await fetch('/api/entrega/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pedido_id:ped.value})})).json();em.textContent=r.ok?(a==='iniciar'?'Entrega iniciada: '+r.pedido_id:'Entrega finalizada: '+r.pedido_id):'Erro';}catch(e){em.textContent='Falha ao enviar comando';}await load();}load();scan();setInterval(load,2000);</script></body></html>)rawliteral";
 
 void handleRoot() {
   if (fsOk && LittleFS.exists("/index.html")) {

@@ -1,10 +1,10 @@
 import { formatTimestamp, escapeHtml, cleanOrderId, levelClass, formatDuration, categorizeEvent, rnd } from './utils/format.js';
-import { requestApi, configureEspWifi, fetchEspWifiStatus } from './services/apiService.js';
+import { requestApi } from './services/apiService.js';
 
 const $ = id => document.getElementById(id);
 const maxHistory = 60;
-const state = { mode: 'sim', base: 'http://192.168.4.1', ped: 'PED-0001', rep: 'PED-0001', wifi: true, sound: true, tab: 'operador', filt: 'TODOS' };
-let orders = {}, led = false, buz = false, prevBuz = false, motivo = '', tAl, tToast, reqCounter = 0, logs = [];
+const state = { mode: 'sim', base: 'http://192.168.4.1', ped: 'PED-0001', rep: 'PED-0001', wifi: true, sound: true, tab: 'operador', filt: 'TODOS', pinnedOrder: false };
+let orders = {}, led = false, buz = false, prevBuz = false, motivo = '', tAl, tToast, reqCounter = 0;
 const sim = { t: 24.6, u: 54, i: 3.2, a: 1, tT: 24.6, uT: 54, iT: 3, imp: 0, ts: 0, lastImp: 0, fI: false, fT: false, fU: false };
 const history = { t: [], u: [], i: [], a: [] };
 
@@ -14,25 +14,7 @@ const SENS = [
   { k: 'i', n: 'Inclinação', un: '°', chip: 'MPU6050 · 0x69', lim: 'Limite > 40° por 2 s', lo: 0, hi: 90, thr: 40, d: 1, ok: 'Estável', bad: 'Inclinada', missing: 'Verificar barramento I2C' },
   { k: 'a', n: 'Aceleração', un: 'g', chip: 'MPU6050 · 0x69', lim: 'Impacto: |a − 1| > 1,2 g', lo: 0, hi: 4, thr: 2.2, d: 2, ok: 'Sem choque', bad: 'Impacto', missing: 'Verificar barramento I2C' }
 ];
-const TABS = [['operador', 'Operação'], ['relatorio', 'Relatório'], ['qrcode', 'Etiqueta QR'], ['hardware', 'Hardware'], ['api', 'Integração']];
-const HW = [
-  ['ESP32 DevKit V1', '—', '3V3 · lógica 3,3 V', '—', '30 pinos, USB-C'],
-  ['MPU6050 (GY-521)', 'I2C', 'SDA 21 · SCL 22', '0x69', 'AD0 ligado ao 3V3 para evitar colisão com DS3231'],
-  ['DHT11', 'Digital (1 fio)', 'DATA D4 (GPIO 4)', '—', 'Amostragem a cada 2 s'],
-  ['RTC DS3231', 'I2C', 'SDA 21 · SCL 22', '0x68', 'Bateria de backup para carimbo offline'],
-  ['Leitor microSD', 'SPI', 'CS 5 · MOSI 23 · MISO 19 · SCK 18', '—', 'microSDHC FAT32 · /pedidos/PED-0001.csv'],
-  ['LED de alerta', 'GPIO', 'GPIO 26', '—', 'Resistor limitador de 220 ohm'],
-  ['Buzzer', 'GPIO', 'GPIO 27', '—', 'Ligado ao GPIO 27 e GND'],
-  ['Alimentação', 'USB 5 V', 'Power bank / USB', '—', 'Módulo embarcado removível']
-];
-const RL = [
-  ['Impacto', '|a − 1,0 g| > 1,2 g com debounce de 500 ms', 'CRÍTICO'],
-  ['Inclinação', 'Pitch ou roll acima de 40° por mais de 2 s contínuos', 'ALERTA'],
-  ['Temperatura', 'Transição para > 30 °C', 'ALERTA'],
-  ['Umidade', 'Transição para > 75 %', 'ALERTA'],
-  ['Operação offline', 'Grava no cartão microSD e sincroniza ao reconectar', 'INFO']
-];
-const EPS = [['GET', '/api/status'], ['POST', '/api/entrega/iniciar'], ['POST', '/api/entrega/finalizar'], ['GET', '/api/eventos?pedido='], ['GET', '/api/relatorio?id=']];
+const TABS = [['operador', 'Operação'], ['relatorio', 'Relatório'], ['qrcode', 'Etiqueta QR']];
 
 function newOrder(id) {
   orders[id] = { id, ev: [], ativa: true, t0: Date.now(), t1: 0, max: { t: 0, u: 0, i: 0, a: 0 } };
@@ -98,12 +80,7 @@ async function callApi(method, path, body, quiet = false) {
     path,
     body,
     mockHandler,
-    quiet,
-    onLog: line => {
-      logs.unshift(line);
-      logs = logs.slice(0, 30);
-      $('a-log').textContent = logs.join('\n');
-    }
+    quiet
   });
 }
 
@@ -125,14 +102,19 @@ function finishLocal() {
   draw();
 }
 
-async function startOrder() {
+async function consultOrder() {
   const id = cleanOrderId($('in-ped').value);
   $('in-ped').value = id;
-  await callApi('POST', '/api/entrega/iniciar', { pedido_id: id });
-}
-
-async function finishOrder() {
-  await callApi('POST', '/api/entrega/finalizar');
+  state.ped = id;
+  state.rep = id;
+  state.pinnedOrder = true;
+  if (!orders[id]) newOrder(id);
+  if (state.mode === 'real') {
+    await loadRemoteReport(id);
+    await tick();
+  } else {
+    draw();
+  }
 }
 
 function simStep() {
@@ -250,8 +232,6 @@ function render(st) {
   const pend = p ? p.ev.filter(e => !e.sync).length : 0;
   $('s-pend').textContent = pend;
   $('s-pend').className = 'm ' + (pend ? 'wr' : '');
-  $('b-ini').disabled = at;
-  $('b-fim').disabled = !at;
   led = st.atuadores.led;
   buz = st.atuadores.buzzer;
   $('led').className = 'ind' + (led ? ' led-on' : '');
@@ -265,14 +245,16 @@ function render(st) {
 
 async function tick() {
   if (state.mode === 'sim') simStep();
-  const st = state.mode === 'sim' ? statusJSON() : await callApi('GET', '/api/status', null, true);
+  const statusPath = state.pinnedOrder ? '/api/status?pedido=' + encodeURIComponent(state.ped) : '/api/status';
+  const st = state.mode === 'sim' ? statusJSON() : await callApi('GET', statusPath, null, true);
   if (st && st.sensores) render(st);
   if (state.mode === 'real' && st && st.pedido_id) {
     state.ped = cleanOrderId(st.pedido_id);
+    if (!state.pinnedOrder) $('in-ped').value = state.ped;
     if (!orders[state.ped]) newOrder(state.ped);
     orders[state.ped].ativa = !!st.entrega_ativa;
     if (++reqCounter % 6 === 0) {
-      const e = await callApi('GET', '/api/eventos?pedido=' + state.ped, null, true);
+      const e = await callApi('GET', '/api/eventos?pedido=' + encodeURIComponent(state.ped), null, true);
       if (Array.isArray(e)) {
         orders[state.ped].ev = e.map((x, i) => ({
           id: x.id || x.id_evento || i + 1,
@@ -385,19 +367,8 @@ TABS.forEach(t => $('t-' + t[0]).onclick = () => go(t[0]));
 $('sens').innerHTML = SENS.map(x => '<div class="sr"><div class="sl"><div class="sr-top"><span class="sr-name">' + x.n + '</span><span class="sr-chip">' + x.chip + '</span></div><div class="sr-val"><span id="v-' + x.k + '">—</span><small>' + x.un + '</small></div><div class="sr-meta"><span class="mu">' + x.lim + '</span><b id="b-' + x.k + '" class="ok"></b></div></div><div class="sp" id="sp-' + x.k + '"></div></div>').join('');
 $('filt').innerHTML = ['TODOS', 'CRÍTICO', 'ALERTA', 'INFO'].map(f => '<button class="filt-btn" role="tab" data-f="' + f + '">' + f + '</button>').join('');
 document.querySelectorAll('#filt button').forEach(b => b.onclick = () => { state.filt = b.dataset.f; draw(); });
-$('hw').innerHTML = HW.map(r => '<tr>' + r.map((c, i) => '<td' + (i === 2 || i === 3 ? ' class="m"' : '') + '>' + c + '</td>').join('') + '</tr>').join('');
-$('rl').innerHTML = RL.map(r => '<tr class="' + levelClass(r[2]) + '"><td><b>' + r[0] + '</b></td><td>' + r[1] + '</td><td><span class="sev-text ' + levelClass(r[2]) + '">' + r[2] + '</span></td></tr>').join('');
-$('a-eps').innerHTML = EPS.map((e, i) => '<div class="row"><span class="m sm"><b>' + e[0] + '</b> ' + e[1] + '</span><button class="btn" data-i="' + i + '">Testar</button></div>').join('');
-document.querySelectorAll('#a-eps button').forEach(b => b.onclick = async () => {
-  const e = EPS[b.dataset.i];
-  const body = e[1].endsWith('iniciar') ? { pedido_id: cleanOrderId($('in-ped').value) } : null;
-  const path = e[1].endsWith('=') ? e[1] + state.ped : e[1];
-  const r = await callApi(e[0], path, body);
-  $('a-out').textContent = JSON.stringify(r, null, 2);
-  draw();
-});
-$('b-ini').onclick = startOrder;
-$('b-fim').onclick = finishOrder;
+$('b-search').onclick = consultOrder;
+$('in-ped').onkeydown = e => { if (e.key === 'Enter') consultOrder(); };
 $('b-rel').onclick = () => go('relatorio');
 $('b-csv').onclick = exportCsv;
 $('b-csv2').onclick = exportCsv;
@@ -409,33 +380,6 @@ $('x-tmp').onclick = () => needActive() && hold('tT', rnd(32, 35), 9000, 24.6);
 $('x-umi').onclick = () => needActive() && hold('uT', rnd(80, 88), 9000, 54);
 $('x-wifi').onclick = toggleWifi;
 $('r-sel').onchange = e => { state.rep = e.target.value; draw(); };
-$('a-mode').onchange = e => { state.mode = e.target.value; $('s-mode').textContent = state.mode === 'sim' ? 'Simulado' : 'ESP32 / Remoto'; };
-$('a-base').onchange = e => state.base = e.target.value.replace(/\/+$/, '');
-$('w-save').onclick = async () => {
-  try {
-    const d = await configureEspWifi({ ssid: $('w-ssid').value.trim(), password: $('w-pass').value, apiUrl: $('w-api').value.trim().replace(/\/+$/, '') });
-    $('w-status').textContent = d.ok ? 'Salvo! Conectando em ' + d.ssid + '...' : 'Erro ao salvar';
-  } catch {
-    $('w-status').textContent = 'Conecte no Wi-Fi SmartPack-ESP32 (192.168.4.1) para configurar.';
-  }
-};
-$('w-check').onclick = async () => {
-  try {
-    const d = await fetchEspWifiStatus();
-    if (d.ssid) $('w-ssid').value = d.ssid;
-    if (d.api_url) $('w-api').value = d.api_url;
-    $('w-status').textContent = d.sta_conectado ? 'Conectado em ' + d.ssid + ' (IP: ' + d.sta_ip + ')' : 'Desconectado' + (d.ssid ? ' (rede salva: ' + d.ssid + ')' : '');
-  } catch {
-    $('w-status').textContent = 'ESP32 local inacessível em 192.168.4.1';
-  }
-};
-$('a-reset').onclick = () => {
-  try { localStorage.removeItem('sp'); } catch {}
-  orders = {};
-  for (const k in history) history[k] = [];
-  newOrder('PED-0001');
-  addEvent('sis', 'Monitoramento iniciado', '/pedidos/PED-0001.csv criado', 'INFO');
-};
 $('theme').onclick = () => {
   const d = document.documentElement;
   const dark = d.dataset.theme ? d.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches;
@@ -466,8 +410,6 @@ if (queryId) {
 if (location.protocol.startsWith('http')) {
   state.mode = 'real';
   state.base = queryApi ? queryApi.replace(/\/+$/, '') : location.origin;
-  $('a-mode').value = 'real';
-  $('a-base').value = state.base;
   $('s-mode').textContent = location.hostname === '192.168.4.1' ? 'ESP32 real' : 'Servidor remoto';
 }
 if (state.mode === 'real' && queryId) loadRemoteReport(state.rep);
