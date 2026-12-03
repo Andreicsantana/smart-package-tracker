@@ -1,26 +1,26 @@
-# SmartPack — Rastreabilidade de Transporte
+# SmartPack — Transport Traceability System
 
-Sistema embarcado com ESP32 para monitoramento e auditoria de condições de transporte em embalagens reutilizáveis. Registra impactos, inclinação, temperatura e umidade localmente em cartão microSD (com carimbo de data/hora do RTC DS3231) e sincroniza com a nuvem para consulta por número do pedido ou QR Code.
+ESP32-based embedded system for monitoring and auditing transport conditions in reusable packaging for fragile goods. It records impacts, tilt, temperature, and humidity locally to a microSD card (with RTC DS3231 timestamps) and syncs with the cloud for order-ID lookup and QR Code reporting.
 
-## Estrutura do projeto
+## Project Structure
 
 ```text
 smart-package-tracker/
 ├── firmware/smartpack_esp32/
-│   ├── smartpack_esp32.ino       # Firmware ESP32 (sensores, microSD, AP+STA, sync HTTPS e tela 192.168.4.1)
-│   └── data/index.html           # Cópia opcional para LittleFS
+│   ├── smartpack_esp32.ino       # ESP32 firmware (sensors, microSD, AP+STA, HTTPS sync, and 192.168.4.1 setup UI)
+│   └── data/index.html           # Optional LittleFS copy
 ├── frontend/
-│   ├── index.html                # Painel web (Operação, Relatório com dashboards e Etiqueta QR)
+│   ├── index.html                # Web dashboard (Operation, Report with SVG charts, and QR Label)
 │   ├── netlify.toml
 │   ├── styles/main.css
 │   └── js/
 │       ├── app.js
-│       ├── qrcode.min.js         # Gerador de QR Code offline
+│       ├── qrcode.min.js         # Offline QR Code generator
 │       ├── services/apiService.js
 │       └── utils/format.js
 ├── netlify/functions/
-│   └── api.mjs                   # API Serverless em produção (@netlify/blobs)
-├── api/                          # API local alternativa (Node.js 22 + SQLite)
+│   └── api.mjs                   # Production Serverless API (@netlify/blobs)
+├── api/                          # Alternative local API (Node.js 22 + SQLite)
 │   ├── package.json
 │   └── src/
 │       ├── server.js
@@ -34,42 +34,42 @@ smart-package-tracker/
 └── package.json
 ```
 
-## Pinagem do hardware (ESP32 DevKit V1)
+## Hardware Pinout (ESP32 DevKit V1)
 
-| Componente | Interface | Pinos no ESP32 | Observação |
+| Component | Interface | ESP32 Pins | Notes |
 |---|---|---|---|
-| MPU6050 (GY-521) | I²C (`0x69`) | `SDA D21`, `SCL D22` | `AD0` ligado ao `3V3`; faixa `±8g` a `50 Hz` |
-| RTC DS3231 | I²C (`0x68`) | `SDA D21`, `SCL D22` | Timestamp offline |
-| DHT11 | Digital (1 fio) | `DATA D4` (`GPIO 4`) | Leitura a cada `2 s` |
-| Leitor microSD | SPI | `CS D5`, `SCK D18`, `MISO D19`, `MOSI D23`, `VCC VIN (5V)` | Cartão FAT32 · `/pedidos/<ID>.csv` |
-| LED de alerta | GPIO | `D26` (`GPIO 26`) | Resistor `220 Ω` → `GND` |
-| Buzzer | GPIO | `D27` (`GPIO 27`) | Acionado apenas em eventos `CRITICO` |
+| MPU6050 (GY-521) | I²C (`0x69`) | `SDA D21`, `SCL D22` | `AD0` tied to `3V3`; `±8g` range at `50 Hz` |
+| RTC DS3231 | I²C (`0x68`) | `SDA D21`, `SCL D22` | Offline battery-backed timestamping |
+| DHT11 | Digital (1-wire) | `DATA D4` (`GPIO 4`) | Sampled every `2 s` |
+| microSD Reader | SPI | `CS D5`, `SCK D18`, `MISO D19`, `MOSI D23`, `VCC VIN (5V)` | FAT32 card · `/pedidos/<ID>.csv` |
+| Alert LED | GPIO | `D26` (`GPIO 26`) | `220 Ω` resistor to `GND` |
+| Buzzer | GPIO | `D27` (`GPIO 27`) | Triggered only on `CRITICO` events |
 
-## Como executar
+## Getting Started
 
 ### 1. Firmware (ESP32)
-1. Na Arduino IDE, instale o pacote `esp32` (Espressif Systems) e a biblioteca `SdFat` (Bill Greiman).
-2. Abra [smartpack_esp32.ino](firmware/smartpack_esp32/smartpack_esp32.ino), selecione **ESP32 Dev Module** e a porta serial do dispositivo e clique em **Upload**.
-3. Conecte no Wi-Fi `SmartPack-ESP32` (senha `12345678`) e acesse `http://192.168.4.1` para selecionar a rede Wi-Fi 2,4 GHz, configurar a URL da API e iniciar/finalizar entregas.
+1. In the Arduino IDE, install the `esp32` board package (Espressif Systems) and the `SdFat` library (Bill Greiman).
+2. Open [smartpack_esp32.ino](firmware/smartpack_esp32/smartpack_esp32.ino), select **ESP32 Dev Module** and your serial port, then click **Upload**.
+3. Connect to the `SmartPack-ESP32` Wi-Fi network (password `12345678`) and open `http://192.168.4.1` to select a 2.4 GHz Wi-Fi network, set the API URL, and start/finish deliveries.
 
-### 2. Servidor local (opcional, Node.js 22+)
+### 2. Local Server (Optional, Node.js 22+)
 ```bash
 cd api
 npm start
 ```
-Acesse `http://localhost:3000`.
+Open `http://localhost:3000`.
 
-### 3. Produção (Netlify)
-- Aplicação e API publicadas em: `https://smartpack-esp32.netlify.app`
-- Consulta direta de relatório por pedido: `/relatorio?id=PED-0001`
+### 3. Production (Netlify)
+- Live app and API: `https://smartpack-esp32.netlify.app`
+- Direct order report route: `/relatorio?id=PED-0001`
 
-## Endpoints da API
+## API Endpoints
 
-- `GET /api/pedidos` — lista os pedidos registrados
-- `GET /api/status?pedido=<ID>` — estado atual e última telemetria do pedido
-- `POST /api/entrega/iniciar` — inicia um pedido (`{"pedido_id": "PED-0001"}`)
-- `POST /api/entrega/finalizar` — encerra o pedido ativo
-- `POST /api/telemetry` — recebe leituras em tempo real do ESP32
-- `POST /api/eventos` — registra eventos com deduplicação
-- `GET /api/eventos?pedido=<ID>` — lista eventos do pedido
-- `GET /api/relatorio?id=<ID>` — resumo consolidado, máximos e linha do tempo
+- `GET /api/pedidos` — list recorded orders
+- `GET /api/status?pedido=<ID>` — current order state and latest telemetry
+- `POST /api/entrega/iniciar` — start an order (`{"pedido_id": "PED-0001"}`)
+- `POST /api/entrega/finalizar` — finish the active order
+- `POST /api/telemetry` — receive real-time sensor telemetry from the ESP32
+- `POST /api/eventos` — store events with deduplication
+- `GET /api/eventos?pedido=<ID>` — list events for an order
+- `GET /api/relatorio?id=<ID>` — consolidated summary, peak values, and timeline
